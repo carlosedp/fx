@@ -68,8 +68,9 @@ it; on hardware it has been checked to different depths:
 
 v1 plugins that add params from `script_pre_init` (fx_comb,
 fixed-filter-banking-crisis) were checked with both real plugins on desktop
-norns: params added once, values kept over a script reload. Not on a device,
-and not by ear.
+norns: params added once, values kept over a script reload. The user has also
+tried fixed-filter-banking-crisis there and reports that it works. Not yet on
+a device.
 
 Not verified on hardware: softcut through the rack by ear and whether
 repatching clicks; the sidechain, mod buses and copies (they need a native
