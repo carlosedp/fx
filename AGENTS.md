@@ -160,6 +160,7 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
   no audio at all. Never leave a second copy of fx, or a `.sc` test class,
   under `dust/`. The test plugin is `test/FxTestLegacy.sc.txt` for this reason.
 - **v1 plugins are not uniform.** Some add their own params from
+  `script_pre_init` (fx_comb, fixed-filter-banking-crisis), some from
   `script_post_init`, some use separators instead of groups, some send OSC to
   their own `<subpath>/set`, and `fx_resonator` overrides `listenOSC` and
   touches `syn` directly. `add_slot` must add exactly two params or v1 group
