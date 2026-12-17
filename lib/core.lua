@@ -1022,12 +1022,10 @@ function Core.watch_tempo()
   end)
 end
 
-function Core.pre_init()
-  Core.ensure()
-  Core.pset_file = nil
-  Core.requested = nil
-  Core.load_units_file()
-  -- per-script param bookkeeping; reset here, before any plugin adds params
+--- Per-script param bookkeeping. Runs from the first script_pre_init hook,
+-- before any plugin adds params: v1 plugins such as fx_comb add theirs from
+-- their own script_pre_init hook, which runs before pre_init below.
+function Core.reset_params()
   Core.ids = {}
   Core.is_fx_id = {}
   for _, name in ipairs(Core.names) do
@@ -1036,6 +1034,13 @@ function Core.pre_init()
     unit.param_ids = {}
     unit.param_key = {}
   end
+end
+
+function Core.pre_init()
+  Core.ensure()
+  Core.pset_file = nil
+  Core.requested = nil
+  Core.load_units_file()
   -- note which PSET the script reads in init; its fx values are applied once
   -- the fx params exist. Instance override, removed again in post_init.
   local class_read = getmetatable(params).__index.read
