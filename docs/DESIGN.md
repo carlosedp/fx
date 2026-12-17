@@ -194,6 +194,11 @@ Restoring values at `script_post_init`:
 - **persist off**: the rack is cleared at cleanup, and fx values are re-read
   from the PSET the script loaded in `init`.
 
+Until the fx params are complete (`Core.active`), their actions do nothing. A
+v1 plugin that adds its params from `script_pre_init` has them while `init`
+runs, and a `params:default()` or `params:bang()` there would otherwise replace
+the live values with defaults. The bang after restoring sends every value.
+
 PSETs loaded later from the params menu read fx params natively.
 
 With persist on, the model wins at script start: slot, position, dry/wet and

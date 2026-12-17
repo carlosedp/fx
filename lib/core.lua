@@ -342,6 +342,9 @@ function Core.bind(id, action, unit)
     if unit then table.insert(unit.param_ids, id) end
   end
   params:set_action(id, function(value)
+    -- A v1 plugin's params can exist before init runs, and a bang there must
+    -- not replace the live values; restore() sends every value afterwards.
+    if not Core.active then return end
     Core.live[id] = value
     if action then action(value) end
   end)

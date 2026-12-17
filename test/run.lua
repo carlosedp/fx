@@ -850,6 +850,20 @@ for run = 1, 2 do
   params:set("fx_comb_slot", 1)
   stop_script()
 end
+-- its params exist while init runs: the defaults init bangs must not replace
+-- the kept values
+core.settings.persist = true
+start_script(script_init)
+params:set("fx_comb_slot", 4)
+params:set("fx_comb_delaytime", 0.8)
+params:set("fx_comb_slot_drywet", 0.3)
+stop_script()
+start_script(script_init)
+check("and the kept rack's values survive the script's init",
+  params:get("fx_comb_delaytime") == 0.8 and params:get("fx_comb_slot_drywet") == 0.3
+  and core.locate("fx_comb") == "insert" and has("/fx/set", "fx_comb delaytime 0.8"))
+core.settings.persist = false
+stop_script()
 hooks.script_pre_init["fx comb mod pre init"] = nil
 core.unregister("fx_comb")
 
