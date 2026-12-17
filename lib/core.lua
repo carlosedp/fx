@@ -818,7 +818,8 @@ end
 -- name, after the rack's own groups:
 --
 --   fx  (separator)
---   fx rack >  fx input >  fx sends >  fx control >  fx presets >
+--   fx rack >  fx input >  fx sends >  fx sidechain + mod >  fx presets >
+--   effects  (separator)
 --   comb >  delay >  grains >  shallows > ...
 --
 -- Params are never added or removed, only moved, so ids, values, PSETs and
@@ -945,6 +946,11 @@ function Core.organize_params()
   for i, p in ipairs(old) do
     if not moved[i] then table.insert(new, p) end
   end
+  -- a divider between the rack's own groups and the effects: K1 + E3 in the
+  -- params menu jumps between separators, so each is one jump away
+  local divider = separator_class.new("fx_effects", "effects")
+  divider.save = true
+  table.insert(new, divider)
   for _, seg in ipairs(segs) do
     local members = {}
     for i = seg.first, seg.last do

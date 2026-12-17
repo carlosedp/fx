@@ -195,8 +195,12 @@ moves the fx params into one layout:
 ```
 fx                       separator
 fx rack >  fx input >  fx sends >  fx sidechain + mod >  fx presets >
+effects                  separator, only when there are effects
 bitcrusher >  comb >  delay >  ... >  shallows >  ...    one group per effect, by name
 ```
+
+K1 + E3 in the params menu jumps between separators, so the rack's own groups
+and the effects are each one jump away.
 
 - **Which params are whose.** The rack records the range of params each
   plugin added (`Core.blocks`): `Core.track_hooks`, run from the rack's first

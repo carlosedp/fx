@@ -935,7 +935,7 @@ do
   local layout = table.concat(top, " | ")
   -- the head is fixed; after "fx presets" come only effect groups, sorted
   local head = "script param | S voices | voice | S fx | G fx rack | G fx input | G fx sends | "
-    .. "G fx sidechain + mod | G fx presets | "
+    .. "G fx sidechain + mod | G fx presets | S effects | "
   local effects, sorted, all_groups = {}, true, true
   for item in layout:sub(#head + 1):gmatch("[^|]+") do
     local name = item:gsub("^%s+", ""):gsub("%s+$", "")
