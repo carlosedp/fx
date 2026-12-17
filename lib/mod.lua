@@ -16,6 +16,12 @@ mods.hook.register("system_post_startup", hook_name, function()
   core.watch_tempo()
 end)
 
+-- '!' sorts before letters: clear the per-script param bookkeeping before any
+-- other mod's script_pre_init hook, since some v1 plugins add params there.
+mods.hook.register("script_pre_init", "!" .. mod_name, function()
+  core.reset_params()
+end)
+
 mods.hook.register("script_pre_init", hook_name, function()
   core.pre_init()
 end)

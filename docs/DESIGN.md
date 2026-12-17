@@ -182,6 +182,7 @@ so no param, does.
 
 | Hook | Work |
 |---|---|
+| `script_pre_init`, first of all hooks (`!fx`) | clear the per-script param bookkeeping, before any v1 plugin adds params from its own `script_pre_init` |
 | `system_post_startup`, `script_pre_init` | `/fx/ensure` (idempotent); record which PSET the script reads during `init` |
 | `script_post_init` | move the rack behind the engine (`/fx/tail`), add params, restore values, bang fx params, rebuild the params menu |
 | `script_post_cleanup` | if persist is off, `/fx/clear` |
