@@ -223,6 +223,7 @@ bitcrusher >  comb >  delay >  ... >  shallows >  ...    one group per effect, b
 
 | Hook | Work |
 |---|---|
+| `script_pre_init`, first of all hooks (`!fx`) | clear the per-script param bookkeeping, before any v1 plugin adds params from its own `script_pre_init` |
 | `system_post_startup`, `script_pre_init` | `/fx/ensure` (idempotent); record which PSET the script reads during `init` |
 | `script_post_init` | move the rack behind the engine (`/fx/tail`), add params, restore values, bang fx params, rebuild the params menu |
 | `script_post_cleanup` | if persist is off, `/fx/clear` |
@@ -233,6 +234,11 @@ Restoring values at `script_post_init`:
   script changes and the new script's fx params take the live values.
 - **persist off**: the rack is cleared at cleanup, and fx values are re-read
   from the PSET the script loaded in `init`.
+
+Until the fx params are complete (`Core.active`), their actions do nothing. A
+v1 plugin that adds its params from `script_pre_init` has them while `init`
+runs, and a `params:default()` or `params:bang()` there would otherwise replace
+the live values with defaults. The bang after restoring sends every value.
 
 PSETs loaded later from the params menu read fx params natively.
 

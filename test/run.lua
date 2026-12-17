@@ -831,6 +831,51 @@ check("a request does not outlive its script", core.requested == nil and core.ra
 core.settings.persist = false
 stop_script()
 
+-- a v1 plugin that adds its params from script_pre_init, as fx_comb and
+-- fixed-filter-banking-crisis do --------------------------------------------
+local Comb = fx:new{ subpath = "/fx_comb" }
+function Comb:add_params()
+  params:add_group("fx_comb", "FX Comb", 3)
+  Comb:add_slot("fx_comb_slot", "slot")
+  Comb:add_control("fx_comb_delaytime", "delay time", "delaytime", controlspec.new(0, 1, 'lin', 0, 0.25))
+end
+mods.hook.register("script_pre_init", "fx comb mod pre init", function() Comb:add_params() end)
+local function count_id(id)
+  local n = 0
+  for _, p in ipairs(params.params) do
+    if p.id == id then n = n + 1 end
+  end
+  return n
+end
+for run = 1, 2 do
+  start_script(script_init)
+  check("a v1 plugin adding its params from script_pre_init is not added twice (run " .. run .. ")",
+    count_id("fx_comb_slot_pick") == 1 and count_id("fx_comb_delaytime") == 1 and count_id("fx_comb_slot") == 1)
+  check("and its params are fx params (run " .. run .. ")",
+    core.is_fx_id["fx_comb_delaytime"] and core.units.fx_comb.slot_id == "fx_comb_slot"
+    and has("/fx/set", "fx_comb delaytime 0.25"))
+  params:set("fx_comb_slot", 4)
+  check("and its slot works (run " .. run .. ")", core.locate("fx_comb") == "insert")
+  params:set("fx_comb_slot", 1)
+  stop_script()
+end
+-- its params exist while init runs: the defaults init bangs must not replace
+-- the kept values
+core.settings.persist = true
+start_script(script_init)
+params:set("fx_comb_slot", 4)
+params:set("fx_comb_delaytime", 0.8)
+params:set("fx_comb_slot_drywet", 0.3)
+stop_script()
+start_script(script_init)
+check("and the kept rack's values survive the script's init",
+  params:get("fx_comb_delaytime") == 0.8 and params:get("fx_comb_slot_drywet") == 0.3
+  and core.locate("fx_comb") == "insert" and has("/fx/set", "fx_comb delaytime 0.8"))
+core.settings.persist = false
+stop_script()
+hooks.script_pre_init["fx comb mod pre init"] = nil
+core.unregister("fx_comb")
+
 os.execute("rm -rf " .. tmp)
 -- param layout --------------------------------------------------------------
 -- Last, so the plugins it adds don't change the effect lists the tests above

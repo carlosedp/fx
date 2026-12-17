@@ -66,6 +66,11 @@ it; on hardware it has been checked to different depths:
    grains, koro, llll, miUGens, pete, reflex, rele, resonator, shimmer,
    spring, tanh): all land in groups of their own. Not yet seen on hardware.
 
+v1 plugins that add params from `script_pre_init` (fx_comb,
+fixed-filter-banking-crisis) were checked with both real plugins on desktop
+norns: params added once, values kept over a script reload. Not on a device,
+and not by ear.
+
 Not verified on hardware: softcut through the rack by ear and whether
 repatching clicks; the sidechain, mod buses and copies (they need a native
 unit); a unit from the units file; `fx.request`; the rack page with the
@@ -167,6 +172,7 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
   no audio at all. Never leave a second copy of fx, or a `.sc` test class,
   under `dust/`. The test plugin is `test/FxTestLegacy.sc.txt` for this reason.
 - **v1 plugins are not uniform.** Some add their own params from
+  `script_pre_init` (fx_comb, fixed-filter-banking-crisis), some from
   `script_post_init`, some use separators instead of groups, some send OSC to
   their own `<subpath>/set`, and `fx_resonator` overrides `listenOSC` and
   touches `syn` directly. `add_slot` must add exactly two params or v1 group
@@ -179,6 +185,9 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
   (a modified Sines does). Keep that compatibility getter returning nil: such
   an engine then disables its old extra insert feed. Returning the main bus
   instead would double its dry signal.
+- **Params added with the helpers are inert until `Core.active`** (see
+  "Restoring values" in the design), so a value set inside a v1 `add_params`
+  reaches SC only through the bang in `Core.restore`.
 - **Param actions only fire on change.** Anything restored from a PSET must
   give the same result whatever the line order and whatever was loaded
   before; that is why slot/position params move occupants instead of
