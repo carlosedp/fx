@@ -59,6 +59,13 @@ it; on hardware it has been checked to different depths:
    softcut controls" in the design. The softcut fader wrap (`Core.wrap_cut`)
    is Lua-tested only.
 
+8. Param layout (`Core.organize_params`, `Core.track_hooks`): every effect is
+   one group, sorted by name, after the rack's groups; see "Param layout" in
+   the design. Lua-tested, and run offline against the 18 v1 plugins of one
+   device (bitcrusher, comb, delay, delayyy, distortion, dverb, filter,
+   grains, koro, llll, miUGens, pete, reflex, rele, resonator, shimmer,
+   spring, tanh): all land in groups of their own. Not yet seen on hardware.
+
 Not verified on hardware: softcut through the rack by ear and whether
 repatching clicks; the sidechain, mod buses and copies (they need a native
 unit); a unit from the units file; `fx.request`; the rack page with the
@@ -164,7 +171,10 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
   their own `<subpath>/set`, and `fx_resonator` overrides `listenOSC` and
   touches `syn` directly. `add_slot` must add exactly two params or v1 group
   sizes break. Check a change against the plugins on the device, not only
-  the test plugin.
+  the test plugin. `Core.organize_params` reshapes all of them into one group
+  per effect (see "Param layout" in the design); a plugin that adds params
+  from a hook other than `script_pre_init`/`script_post_init`, or outside a
+  hook, is not tracked and stays where it put them.
 - **Engines written against v1 internals may ask for `FxSetup.insertInput`**
   (a modified Sines does). Keep that compatibility getter returning nil: such
   an engine then disables its old extra insert feed. Returning the main bus

@@ -805,6 +805,177 @@ local function add_preset_params()
   Core.refresh_scenes = refresh_scenes
 end
 
+----------------------------------------------------------------------------
+-- param layout. Plugins add their params in their own way and at their own
+-- time: from their own script_pre_init or script_post_init hook (before the
+-- rack's, so above the "fx" separator, or even above the script's params),
+-- or from add_params when the rack calls it; as one group, as a separator
+-- and loose params, or with many separators. After the rack has added its
+-- params they are rearranged so that every effect is one group, sorted by
+-- name, after the rack's own groups:
+--
+--   fx  (separator)
+--   fx rack >  fx input >  fx sends >  fx control >  fx presets >
+--   comb >  delay >  grains >  shallows > ...
+--
+-- Params are never added or removed, only moved, so ids, values, PSETs and
+-- PMAP are untouched. To know which params belong to which effect the rack
+-- records the range of params each plugin added (Core.blocks): it wraps the
+-- other mods' script_pre_init and script_post_init hooks (see track_hooks)
+-- and records its own calls to add_params. A range is split at the slot rows
+-- the rack made (<slot id>_pick); a range without one is another mod's, and
+-- stays where it is.
+
+local separator_class = require 'core/params/separator'
+local group_class = require 'core/params/group'
+
+Core.blocks = {}     -- { first, last } param index ranges added by plugins
+Core.own_hooks = {}  -- the rack's own hook names, set by mod.lua: not tracked
+local tracked = {}   -- "<hook>:<name>" -> { orig = fn, wrapper = fn }
+
+local function record_block(add)
+  local first = params.count
+  local ok, err = pcall(add)
+  if params.count > first then table.insert(Core.blocks, { first + 1, params.count }) end
+  return ok, err
+end
+
+--- Wrap the other mods' param-adding hooks so their params can be told apart.
+-- Called from the first script_pre_init hook: norns sorts a hook's names
+-- once, then looks each function up as it calls it, so the wrappers already
+-- run for this script. A hook registered again is wrapped again.
+function Core.track_hooks()
+  local ok, hooks = pcall(require, 'core/hook')
+  if not ok or type(hooks) ~= "table" then return end
+  for _, which in ipairs({ "script_pre_init", "script_post_init" }) do
+    local callbacks = hooks[which] and hooks[which].callbacks
+    if type(callbacks) == "table" then
+      for name, fn in pairs(callbacks) do
+        local key = which .. ":" .. name
+        local t = tracked[key]
+        if not Core.own_hooks[name] and not (t and t.wrapper == fn) then
+          local orig = fn
+          local wrapper = function(...)
+            local args = { ... }
+            local done, err = record_block(function() orig(table.unpack(args)) end)
+            if not done then error(err, 0) end
+          end
+          tracked[key] = { orig = orig, wrapper = wrapper }
+          callbacks[name] = wrapper
+        end
+      end
+    end
+  end
+end
+
+local function is_header(p)
+  return p.t == params.tSEPARATOR or p.t == params.tGROUP
+end
+
+-- "FX COMB", "fx_delay", "fx shallows" -> "comb", "delay", "shallows"
+local function clean_title(name)
+  name = tostring(name):gsub("^[Ff][Xx][%s_]+", "")
+  return name:lower()
+end
+
+-- Split one recorded range into effects: { unit, first, last, pick, title, id }.
+local function segments_of(block, pick_unit)
+  local list = params.params
+  local picks = {}
+  for i = block[1], block[2] do
+    local unit = pick_unit[list[i].id]
+    if unit then table.insert(picks, { i = i, unit = unit }) end
+  end
+  local segs = {}
+  for k, pk in ipairs(picks) do
+    -- an effect starts at the header right before its slot row
+    local first = pk.i
+    if pk.i - 1 >= block[1] and is_header(list[pk.i - 1]) then first = pk.i - 1 end
+    -- the first takes in anything before it (a mod-wide separator, say)
+    if k == 1 then first = block[1] end
+    table.insert(segs, { unit = pk.unit, first = first, pick = pk.i })
+  end
+  for k, seg in ipairs(segs) do
+    seg.last = segs[k + 1] and (segs[k + 1].first - 1) or block[2]
+    -- named by the last header before the slot row, else by the unit
+    local header
+    for i = seg.first, seg.pick - 1 do
+      if is_header(list[i]) then header = list[i] end
+    end
+    seg.title = clean_title(header and header.name or (seg.unit.title or seg.unit.label))
+    seg.id = header and header.id or ("fx_group_" .. seg.unit.name)
+  end
+  return segs
+end
+
+--- Rearrange the fx params as described above. Safe to call once per script,
+-- after every param exists; on any error the order is left as it was.
+function Core.organize_params()
+  local pick_unit = {}
+  for _, name in ipairs(Core.names) do
+    local unit = Core.units[name]
+    if unit.slot_id then pick_unit[unit.slot_id .. "_pick"] = unit end
+  end
+  local segs, moved = {}, {}
+  for _, block in ipairs(Core.blocks) do
+    for _, seg in ipairs(segments_of(block, pick_unit)) do
+      table.insert(segs, seg)
+      for i = seg.first, seg.last do moved[i] = true end
+    end
+  end
+  if #segs == 0 then return end
+  -- two effects of the same name (fx_resonator and fx_miugens' resonator):
+  -- name those by their unit instead, "miugens resonator"
+  local count = {}
+  for _, seg in ipairs(segs) do count[seg.title] = (count[seg.title] or 0) + 1 end
+  for _, seg in ipairs(segs) do
+    if count[seg.title] > 1 then seg.title = clean_title(seg.unit.label):gsub("_", " ") end
+  end
+  table.sort(segs, function(a, b)
+    if a.title ~= b.title then return a.title < b.title end
+    return a.unit.name < b.unit.name
+  end)
+
+  local old, hidden = params.params, {}
+  for i, p in ipairs(old) do hidden[p] = params.hidden[i] end
+  local new = {}
+  for i, p in ipairs(old) do
+    if not moved[i] then table.insert(new, p) end
+  end
+  for _, seg in ipairs(segs) do
+    local members = {}
+    for i = seg.first, seg.last do
+      local p = old[i]
+      if i < seg.pick and is_header(p) then
+        -- the effect's own header: the group replaces it
+      elseif p.t == params.tGROUP then
+        -- groups do not nest: an inner group becomes a section separator
+        local sep = separator_class.new(p.id, p.name)
+        sep.save = true
+        hidden[sep] = hidden[p]
+        table.insert(members, sep)
+      else
+        table.insert(members, p)
+      end
+    end
+    local g = group_class.new(seg.id, seg.title, #members)
+    g.save = true
+    table.insert(new, g)
+    for _, p in ipairs(members) do table.insert(new, p) end
+  end
+
+  params.params = new
+  params.count = #new
+  params.lookup = {}
+  params.hidden = {}
+  for i, p in ipairs(new) do
+    local prev = params.lookup[p.id]
+    -- as ParamSet:add: a separator or group never takes an id from a param
+    if prev == nil or is_header(new[prev]) or not is_header(p) then params.lookup[p.id] = i end
+    params.hidden[i] = hidden[p] or false
+  end
+end
+
 function Core.add_params()
   table.sort(Core.names)
   params:add_separator("fx_mod", "fx")
@@ -815,9 +986,9 @@ function Core.add_params()
     if unit.params_added then
       -- a v1 plugin that adds its params from its own script_post_init hook
     elseif unit.legacy then
-      ok, err = pcall(unit.legacy.add_params, unit.legacy)
+      ok, err = record_block(function() unit.legacy.add_params(unit.legacy) end)
     else
-      ok, err = pcall(add_native_unit, unit)
+      ok, err = record_block(function() add_native_unit(unit) end)
     end
     if not ok then print("fx: adding params for " .. name .. " failed: " .. tostring(err)) end
   end
@@ -826,6 +997,9 @@ function Core.add_params()
   add_send_params()
   add_control_params()
   add_preset_params()
+  local ok, err = pcall(Core.organize_params)
+  if not ok then print("fx: organizing params failed, left as added: " .. tostring(err)) end
+  Core.blocks = {}
   Core.active = true
 end
 
@@ -1028,6 +1202,8 @@ end
 function Core.reset_params()
   Core.ids = {}
   Core.is_fx_id = {}
+  Core.blocks = {}
+  Core.track_hooks()
   for _, name in ipairs(Core.names) do
     local unit = Core.units[name]
     unit.slot_id, unit.mix_id, unit.bypass_id, unit.params_added = nil, nil, nil, false

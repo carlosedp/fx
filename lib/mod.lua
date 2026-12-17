@@ -8,6 +8,8 @@ local mod_name = mods.this_name or "fx"
 -- '~' sorts after letters: run after other mods' hooks, so the fx params land
 -- at the end of the params menu and v1 plugins have finished their own setup.
 local hook_name = "~" .. mod_name
+-- the rack's own hooks: Core.track_hooks wraps every other one
+core.own_hooks = { [hook_name] = true, ["!" .. mod_name] = true }
 
 mods.hook.register("system_post_startup", hook_name, function()
   core.load_settings()
