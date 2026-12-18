@@ -83,6 +83,14 @@ package.preload['core/mods'] = function()
     },
   }
 end
+-- norns' hook registry: the same tables the mod stub registers into, so the
+-- rack's hook tracking (Core.track_hooks) wraps them as it does on a device
+package.preload['core/hook'] = function()
+  return setmetatable({}, { __index = function(_, which)
+    hooks[which] = hooks[which] or {}
+    return { callbacks = hooks[which] }
+  end })
+end
 -- drawing calls do nothing
 screen = setmetatable({}, { __index = function() return function() end end })
 
@@ -224,6 +232,7 @@ check("and its slot works", core.rack.insert[1] == "fx_res" and has("/fx/slot", 
 params:set("fx_res_slot", 1)
 check("fx params come after the script's own", params.lookup["script_param"] < params.lookup["fx_rack"])
 check("params.read override is removed", rawget(params, "read") == nil)
+
 check("dry/wet hidden while the unit is not an insert", not params:visible("fx_distortion_slot_drywet"))
 check("defaults are sent to SC", has("/fx/set", "fx_distortion drive 0.5") and has("/fx/set", "echo time 0.3"))
 
@@ -868,5 +877,107 @@ hooks.script_pre_init["fx comb mod pre init"] = nil
 core.unregister("fx_comb")
 
 os.execute("rm -rf " .. tmp)
+-- param layout --------------------------------------------------------------
+-- Last, so the plugins it adds don't change the effect lists the tests above
+-- step through. Every plugin style found in the wild, in one script run.
+stop_script()
+-- a v1 plugin that adds its params from its own script_pre_init hook, above
+-- the script's params, as fx_comb does
+local Comb = fx:new{ subpath = "/fx_comb" }
+function Comb:add_params()
+  params:add_group("fx_comb", "FX COMB", 3)
+  Comb:add_slot("fx_comb_slot", "slot")
+  Comb:add_control("fx_comb_delay", "delay", "delay", controlspec.new(0, 0.2, 'lin', 0, 0.05))
+end
+mods.hook.register("script_pre_init", "fx comb mod pre init", function() Comb:add_params() end)
+
+-- one mod adding two effects from one hook under a mod-wide separator, one of
+-- them with an inner group, as fx_miUGens and fx_grains do
+local Gran = fx:new{ subpath = "/fx_mi_granular" }
+local Verb = fx:new{ subpath = "/fx_mi_reverb" }
+mods.hook.register("script_post_init", "fx mi post init", function()
+  params:add_separator("fx_mi", "fx mi")
+  params:add_group("fx_mi_granular", "granular", 3)
+  Gran:add_slot("fx_mi_granular_slot", "slot")
+  Gran:add_control("fx_mi_granular_size", "size", "size", controlspec.new(0, 1, 'lin', 0, 0.5))
+  params:add_group("fx_mi_granular_mod", "modulation", 1)
+  Gran:add_control("fx_mi_granular_lfo", "lfo", "lfo", controlspec.new(0, 1, 'lin', 0, 0))
+  params:add_group("fx_mi_reverb", "reverb", 3)
+  Verb:add_slot("fx_mi_reverb_slot", "slot")
+  Verb:add_control("fx_mi_reverb_time", "time", "time", controlspec.new(0, 1, 'lin', 0, 0.5))
+end)
+
+-- an effect named like another one: told apart by its unit name
+local Echo1 = fx:new{ subpath = "/fx_mi_res" }
+mods.hook.register("script_post_init", "fx mi res post init", function()
+  params:add_group("fx_mi_res", "res", 2)
+  Echo1:add_slot("fx_mi_res_slot", "slot")
+end)
+
+-- another mod's params from its own post-init hook: not an effect, left alone
+mods.hook.register("script_post_init", "nb voices post init", function()
+  params:add_separator("nb_sep", "voices")
+  params:add_number("nb_voice", "voice", 1, 4, 1)
+end)
+
+start_script(script_init)
+-- layout: the fx separator, the rack's groups, then one group per effect by name
+do
+  local top, gleft = {}, 0
+  for i, p in ipairs(params.params) do
+    if gleft > 0 then
+      gleft = gleft - 1
+    else
+      table.insert(top, (p.t == params.tGROUP and "G " or p.t == params.tSEPARATOR and "S " or "") .. p.name)
+      if p.t == params.tGROUP then gleft = p.n end
+    end
+  end
+  local layout = table.concat(top, " | ")
+  -- the head is fixed; after "fx presets" come only effect groups, sorted
+  local head = "script param | S voices | voice | S fx | G fx rack | G fx input | G fx sends | "
+    .. "G fx sidechain + mod | G fx presets | S effects | "
+  local effects, sorted, all_groups = {}, true, true
+  for item in layout:sub(#head + 1):gmatch("[^|]+") do
+    local name = item:gsub("^%s+", ""):gsub("%s+$", "")
+    if name:sub(1, 2) ~= "G " then all_groups = false end
+    if #effects > 0 and effects[#effects] > name then sorted = false end
+    table.insert(effects, name)
+  end
+  local seen = " " .. table.concat(effects, " | ") .. " "
+  local ok = layout:sub(1, #head) == head and sorted and all_groups
+  for _, want in ipairs({ "comb", "distortion", "echo", "granular", "res", "reverb" }) do
+    if not seen:find("G " .. want .. " ", 1, true) then ok = false end
+  end
+  check("effects are one group each, sorted, after the rack's groups", ok)
+  if not ok then quiet_print("    got:  " .. layout) end
+  local function group_of(id)
+    local idx, gstart = params.lookup[id], nil
+    for i = idx, 1, -1 do
+      if params.params[i].t == params.tGROUP and i + params.params[i].n >= idx and i < idx then gstart = i break end
+    end
+    return gstart and params.params[gstart].name
+  end
+  check("a pre-init plugin's params move out from above the script's", group_of("fx_comb_delay") == "comb"
+    and params.lookup["fx_comb_delay"] > params.lookup["script_param"])
+  check("a plugin's own separator becomes its group", group_of("fx_res_damping") == "res"
+    and params:lookup_param("fx_res").t == params.tGROUP)
+  check("the slot row leads each group", params.params[params.lookup["fx_res_slot_pick"]].id == "fx_res_slot_pick"
+    and params.lookup["fx_res_slot_pick"] == params.lookup["fx_res"] + 1)
+  check("one hook, two effects: split, the mod-wide separator dropped",
+    group_of("fx_mi_granular_size") == "granular" and group_of("fx_mi_reverb_time") == "reverb"
+    and params.lookup["fx_mi"] == nil)
+  check("an inner group becomes a separator inside the effect's group",
+    params:lookup_param("fx_mi_granular_mod").t == params.tSEPARATOR and group_of("fx_mi_granular_lfo") == "granular")
+  check("group sizes cover their params, hidden ones included",
+    params:lookup_param("fx_res").n == 4 and params:lookup_param("fx_mi_granular").n == 5)
+  check("the dry/wet keeps its hidden flag", not params:visible("fx_res_slot_drywet"))
+  check("another mod's params stay where they were", params.lookup["nb_voice"] < params.lookup["fx_mod"])
+  check("two effects named alike are told apart by their unit",
+    params:lookup_param("fx_res").name == "res" and params:lookup_param("fx_mi_res").name == "mi res")
+  check("every id still finds its param", params:lookup_param("fx_echo_time").id == "fx_echo_time"
+    and params:get("fx_comb_delay") == 0.05)
+end
+
+
 quiet_print(failures == 0 and ("PASS (" .. count .. " checks)") or ("FAILED: " .. failures .. " of " .. count))
 os.exit(failures == 0 and 0 or 1)

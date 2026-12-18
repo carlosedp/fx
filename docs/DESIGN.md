@@ -166,8 +166,9 @@ so no param, does.
   independently of which other plugins are installed. Setting these (PSET
   load) moves an occupant to the first free slot of the chain, or out of the
   rack if the chain is full, so the result does not depend on line order.
-- Unit groups come first in the menu, then fx rack, fx sends and fx presets:
-  the rack group needs every unit's slot id.
+- Unit params are added before fx rack, fx sends and fx presets (the rack
+  group needs every unit's slot id), but in the menu they come after: see
+  "Param layout".
 - **Bypass** is a param of every unit: `fx_<unit>_bypass` in a v2 unit's own
   group, `fx_bypass_<unit>` in the fx rack group for a v1 plugin, whose group
   size is fixed.
@@ -177,6 +178,50 @@ so no param, does.
 - **Input**: `fx_input_level` and `fx_input_mode` (stereo / mono). Crone still
   mixes the monitor signal after SuperCollider, so the user turns the monitor
   down to hear only the processed input; the mod does not touch it.
+
+### Param layout
+
+v1 plugins add their params in their own way and at their own time: from
+their own `script_pre_init` hook (above the script's params), from their own
+`script_post_init` hook (above the "fx" separator, in hook-name order), or
+from `add_params` when the rack calls it; as one group, as a separator and
+loose params, or with many separators (fx_llll has eight), and one mod can add
+several effects under one separator (fx_miUGens). Left as added, the menu has
+no order a user can predict.
+
+So once every param exists (end of `Core.add_params`), `Core.organize_params`
+moves the fx params into one layout:
+
+```
+fx                       separator
+fx rack >  fx input >  fx sends >  fx sidechain + mod >  fx presets >
+effects                  separator, only when there are effects
+bitcrusher >  comb >  delay >  ... >  shallows >  ...    one group per effect, by name
+```
+
+K1 + E3 in the params menu jumps between separators, so the rack's own groups
+and the effects are each one jump away.
+
+- **Which params are whose.** The rack records the range of params each
+  plugin added (`Core.blocks`): `Core.track_hooks`, run from the rack's first
+  `script_pre_init` hook, wraps every other mod's `script_pre_init` and
+  `script_post_init` callback in norns' hook registry (`core/hook`), and the
+  rack records its own `add_params` calls. norns sorts a hook's names once and
+  looks each function up as it calls it, so the wrappers run for the current
+  script. A range is split at the slot rows the rack made (`<slot id>_pick`);
+  a range without one is another mod's (nb voices, say) and is not touched.
+- **An effect** runs from the header (separator or group) right before its
+  slot row to the next effect's header or the end of the range. The first
+  also takes what precedes it in the range, such as a mod-wide separator.
+- **Its group** is named after that header, without an "fx " prefix and in
+  lower case ("FX COMB" is "comb"); without a header, after the unit. Two
+  effects of the same name are named by their unit instead ("miugens
+  resonator"). The header itself is dropped. Groups do not nest, so a group
+  inside the effect becomes a separator: sections stay visible.
+- **Only order changes.** No param is added or removed (bar the replaced
+  headers), so ids, values, PSETs and PMAPs are untouched. `params.params`,
+  `lookup` and `hidden` are rebuilt; hidden flags travel with the param
+  objects. On any error the order is left as added.
 
 ### Lifecycle
 
