@@ -266,6 +266,9 @@ PSET or the default scene decides, as before.
 
 The mod's menu page (SYSTEM > MODS > fx, `lib/page.lua`) is a second view of
 the state the params menu shows, laid out as the rack instead of as groups.
+`Page.new(host)` makes an instance: the mod registers one with the menu, and
+the fx script (below) has one of its own as its RACK page. The host gives
+the instance its redraw, what K2 on the rack list does, and its title.
 The params stay the store: PSETs, MIDI mapping and scenes are made of
 them. The page reads the model and changes it only through the core
 (`set_row`, `swap`, `set_mix`, `set_bypass`) and the params, so the two views
@@ -289,8 +292,9 @@ An opened row is a list of params in place of the rack list, with the meters
 still shown: for an effect its bypass and everything in `unit.param_ids`
 (dry/wet and its own params), for a send its tap, return, destination and
 send-to-send level, for the input its mode. Hidden params are left out, so a
-send effect has no dry/wet. An opened effect ends with a `copies` row, which
-is not a param but the unit's number of instances. E2 selects, E3 changes, K3 toggles a switch, K2
+send effect has no dry/wet. An opened effect ends with rows that are not
+params: `preset` (E3 picks one of the unit's presets, K3 loads it),
+`save preset...` and `copies`, the unit's number of instances. E2 selects, E3 changes, K3 toggles a switch, K2
 or K1 + K3 goes back. Params a v1 plugin adds without the helper API are not
 in `param_ids` and so not listed.
 
@@ -307,7 +311,8 @@ in the model. Everything else on the page is a param and exists only while a
 script runs; those rows are dim and answer "needs a running script". Making
 the fx params exist with no script loaded would remove the limit but is not
 done: core clears the paramset after the last hook of a script change, and
-v1 plugins add their params from script hooks.
+v1 plugins add their params from script hooks. The fx script is the answer
+instead: a script whose only job is the rack.
 
 The `scene` rows use the scenes of `lib/presets.lua`: E3 picks one (marked
 `?` until loaded), K3 loads it, `save scene...` asks for a name with the last
@@ -325,19 +330,80 @@ to be held a moment before K3.
 ### Meters and CPU
 
 Crone's polls belong to the script and are reset when it changes, so the
-page has its own path. While the page is open (`/fx/meter 1`, `0` when it
-closes) two synths run in the fx group: one after the input synth writes the
+page has its own path. While anything shows meters (`/fx/meter 1`, `0` when
+the last view goes) two synths run in the fx group: one after the input synth writes the
 level at the rack's input to a control bus, one at the tail reads that bus,
 each send's chain bus and the main bus, and sends all four with `SendReply`
 at 15 Hz. sclang adds `avgCPU` and `peakCPU` and forwards the lot to matron's
 OSC port (10111) as `/fx/meter in a b out cpuAvg cpuPeak`. Levels are peak
 followers over both channels; the page draws them on a 48 dB scale.
 
-On the Lua side `osc.event` is one slot owned by the script. The page puts
-its handler there while it is open, passes everything but `/fx/meter` to the
-handler it found, and gives the slot back on closing. Each meter message
-redraws the page, so there is no timer: the redraw rate is the meter rate,
-and both stop together.
+On the Lua side `lib/meter.lua` keeps the readings and a set of
+subscribers, so the menu page and the fx script can show meters at the same
+time without one stopping the other's. `osc.event` is one slot owned by the
+script: the meter puts its handler there while it has subscribers, passes
+everything but `/fx/meter` to the handler it found, and gives the slot back
+when the last subscriber leaves. Each meter message redraws the views, so
+there is no timer: the redraw rate is the meter rate, and both stop together.
+
+## The fx script
+
+`fx.lua` at the top of the repository is a norns script (SELECT lists every
+`.lua` outside `lib/`), so the mod's directory is also a script: the rack as
+a mixing console, for the audio inputs or a sound file, with no other script.
+It needs the mod; without it, it says so and does nothing. Its modules are
+in `lib/host/`.
+
+- **Pages**: MIX (`console.lua`), RACK (an instance of the rack page) and
+  FILE (`player.lua`), switched with E1. MIX is a strip per level: the input,
+  the file, each send's level and return, and out, which is crone's engine
+  level (LEVELS > engine), the rack's output as crone sees it. K2 on a strip
+  is that strip's switch (input mode, play, tap, return, dry monitor), K3
+  mutes. A mute is not saved, and all are undone at cleanup: out is global.
+- **Script params** are prefixed `fxh_` (the mod's own are `fx_`, and the
+  script's sit among them). Play (`fxh_play`) and the mutes
+  (`fxh_mute_<strip>`) are binary toggles with `set_save(false)`, for MIDI
+  maps: the player and the console set them silently whenever K2, K3, a
+  fader move or the end of a file changes the state, so a map always toggles
+  from what is true.
+- **Engine** `FxPlayer` (`lib/engine/Engine_FxPlayer.sc`, a thin wrapper of
+  `lib/FxPlayer.sc`): streams a mono or stereo file with `VDiskIn` onto the
+  main bus, at the head of `context.xg`, so the rack processes it like any
+  engine. Every start cues a new buffer and starts the synth from the cue's
+  completion message; a stop fades the synth out, and the buffer is closed
+  and freed when the node ends. A stop that arrives before the cue is read
+  is applied when the node starts (NodeWatcher `n_go`). `VDiskIn` loops on its
+  refills only, so a cue near the end of a file would be padded with silence
+  before the first wrap: when looping, the first fill wraps to the file's
+  start itself, one `/b_read` per pass, the last one leaving the file open.
+  The engine is in its own directory because `test/run_sc.sh` compiles
+  `lib/` without norns, where `CroneEngine` does not exist.
+- **Position** is counted in Lua from the clock (the file plays at its own
+  rate), so no poll is needed. A seek while playing waits until E2 has rested
+  for 0.15 s, since each one reads the file again.
+- **Dry monitor**: crone mixes the dry input after the rack. The script mutes
+  it with `audio.level_monitor` (not the LEVELS param, so the saved mix is
+  untouched) unless the `fxh_dry_monitor` param is on, and sets it back to
+  `norns.state.mix.monitor` at cleanup.
+- **State**: cleanup, after undoing the mutes, writes the paramset to
+  `dust/data/fx/last.pset` and every fx param, in the scene format, to
+  `dust/data/fx/last.fxs` (`Presets.save_scene_file`; outside `scenes/`, so
+  no scene list shows it). Init reads the PSET, so the core records it as
+  the script's PSET and the precedence rules of "Restoring values" apply
+  unchanged. With keep rack off that PSET holds the fx values and the scene
+  file is not read. With it on the PSET holds only the script's own params,
+  so the scene file brings back the rack and its levels: it is loaded from
+  `Core.after_restore` (run at the end of `Core.restore`, cleared at
+  cleanup) if no rack was live when init ran. That is asked in init, with
+  `Core.has_live()`, because by the time the hook runs `Core.restore` may
+  have loaded the default scene; a running rack wins. At the first start (no
+  PSET) the script also turns the input level up from the hook.
+- **Screen**: the RACK page instance is open for the whole script, and its
+  meter messages mark the screen dirty. A 15 fps clock draws it through the
+  global `redraw`, so textentry can take the screen; fileselect puts the
+  script's `redraw` back while its list is shown, so `redraw` does nothing
+  while `Player.choosing` is set. While a file plays the clock also moves the
+  position, and notices the end of a file that does not loop on any page.
 
 ## Presets
 
@@ -519,8 +585,10 @@ once. It returns false when the mod is installed but not enabled.
   input, that a feedback send keeps ringing after the source stops, that
   a loop with gain 4 stays bounded, the meter readings, softcut's input, a
   ducker on the sidechain, the mod and tempo buses, two instances of one
-  unit, and the units file.
+  unit, the units file, and the file player: playing, a stop before the cue
+  is read, looping from near the end, a jump.
 - `test/run.lua`: runs the Lua core against the real norns `paramset` with
   stubbed OSC, covering the rack model, v1 API, PSET write/read, persist,
   the rack page's controls, softcut routing with and without
-  `audio.port_connect`, the units file, instances and script requests.
+  `audio.port_connect`, the units file, instances, script requests and the
+  fx script's pages, player and saved state.

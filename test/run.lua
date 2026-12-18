@@ -68,6 +68,7 @@ clock = {
     return #clocks
   end,
   sleep = function() coroutine.yield() end,
+  cancel = function() end,
 }
 
 local hooks = {}
@@ -708,7 +709,7 @@ local function title_after_opening(label)
   return first
 end
 check("opening a row without a script says why, also after the keys are released",
-  title_after_opening("ins 2") == "needs a running script")
+  title_after_opening("ins 2") == "needs a script, e.g. fx")
 check("and so does an empty slot", title_after_opening("a 2") == "empty slot")
 page.select("scene")
 page.key(3, 1)
@@ -976,6 +977,262 @@ core.settings.persist = false
 stop_script()
 hooks.script_pre_init["fx comb mod pre init"] = nil
 core.unregister("fx_comb")
+
+-- the fx host script (fx.lua) ---------------------------------------------
+local engine_calls = {}
+engine = setmetatable({}, { __index = function(_, k)
+  return function(...) table.insert(engine_calls, { k, ... }) end
+end })
+local function engine_called(name, arg)
+  for _, c in ipairs(engine_calls) do
+    if c[1] == name and (arg == nil or c[2] == arg) then return true end
+  end
+  return false
+end
+local now_s = 1000
+_norns.get_time = function() return now_s, 0 end
+_path.audio = tmp .. "/audio/"
+os.execute("mkdir -p " .. _path.audio)
+local loop_wav, quad_wav = _path.audio .. "loop.wav", _path.audio .. "quad.wav"
+os.execute("touch " .. loop_wav .. " " .. quad_wav)
+local file_infos = { [loop_wav] = { 2, 48000 * 10, 48000 }, [quad_wav] = { 4, 48000, 48000 } }
+audio.file_info = function(path)
+  local f = file_infos[path]
+  if f then return f[1], f[2], f[3] end
+  return 0, 0, 0
+end
+local monitor = {}
+audio.level_monitor = function(v) table.insert(monitor, v) end
+norns.state.mix.monitor = -6
+local menu_mode = false
+norns.menu = { status = function() return menu_mode end }
+local chosen_file
+package.preload['fileselect'] = function() return { enter = function(_, callback) callback(chosen_file) end } end
+local script_state = { data = norns.state.data, shortname = norns.state.shortname }
+local Console = require 'fx/lib/host/console'
+local Player = require 'fx/lib/host/player'
+
+local function host_start()
+  engine_calls = {}
+  start_script(function()
+    norns.state.data = tmp .. "/data/fx/"
+    norns.state.shortname = "fx"
+    os.execute("mkdir -p " .. norns.state.data)
+    -- one of the LEVELS params norns adds for every script
+    params:add_control("engine_level", "engine", controlspec.new(-math.huge, 6, 'db', 0, 0, "dB"))
+    dofile(pwd .. "/fx.lua")
+    init()
+  end)
+end
+local function host_stop()
+  cleanup()
+  stop_script()
+end
+
+page.deinit() -- the menu's page is closed
+core.settings.persist = false
+host_start()
+check("the host script turns the input up at its first start", params:get("fx_input_level") == 1
+  and has("/fx/input", "level 1"))
+check("mutes the dry monitor and starts the meters", monitor[#monitor] == 0 and has("/fx/meter", "1"))
+check("and sets up the player", engine_called("level", 1) and engine_called("loop", 1) and not engine_called("open"))
+local drew = true
+for _ = 1, 3 do
+  drew = drew and pcall(redraw)
+  enc(1, 1)
+end
+check("its three pages draw", drew)
+
+-- MIX
+for _ = 1, 3 do enc(1, -1) end
+Console.select("in")
+enc(3, -20)
+check("E3 sets a strip's level", near(params:get("fx_input_level"), 0.8))
+key(3, 1)
+check("K3 mutes it", params:get("fx_input_level") == 0 and Console.is_muted("fx_input_level") and pcall(redraw))
+check("and shows it in its mute param", params:get("fxh_mute_in") == 1)
+key(3, 1)
+check("and unmutes it to where it was", near(params:get("fx_input_level"), 0.8) and params:get("fxh_mute_in") == 0)
+params:set("fxh_mute_in", 1)
+check("the mute param mutes too, for MIDI maps", params:get("fx_input_level") == 0 and Console.is_muted("fx_input_level"))
+params:set("fxh_mute_in", 0)
+check("and unmutes", near(params:get("fx_input_level"), 0.8) and not Console.is_muted("fx_input_level"))
+key(3, 1)
+enc(3, 1)
+check("turning a muted fader takes it from the bottom", near(params:get("fx_input_level"), 0.01)
+  and not Console.is_muted("fx_input_level") and params:get("fxh_mute_in") == 0)
+params:set("fx_input_level", 0.5)
+Console.select("send a")
+key(2, 1)
+check("K2 on a send switches its tap", params:get("fx_send_a_tap") == 2)
+Console.select("ret a")
+key(2, 1)
+check("and on a return where it returns", params:get("fx_send_a_dest") == 1)
+Console.select("out")
+key(2, 1)
+check("K2 on out brings the dry monitor back at its LEVELS value",
+  params:get("fxh_dry_monitor") == 2 and near(monitor[#monitor], util.dbamp(-6)))
+key(2, 1)
+enc(3, -3)
+check("and out is LEVELS > engine", near(params:get("engine_level"), -1.5) or params:get("engine_level") < 0)
+
+-- RACK: the same page as in the menu
+enc(1, 1)
+local before = core.rack.insert[1] -- echo, from the default scene
+key(1, 1)
+enc(3, 1)
+key(1, 0)
+local loaded = core.rack.insert[1]
+check("the RACK page loads effects as the menu page does",
+  loaded and loaded ~= before and has("/fx/slot", "insert 1 " .. loaded))
+
+-- FILE
+enc(1, 1)
+key(2, 1)
+check("with no file K2 does nothing", not engine_called("play"))
+params:set("fxh_play", 1)
+check("nor does the play param, which goes back off", not engine_called("play") and params:get("fxh_play") == 0)
+-- a browser that stays open until closed, as the real one does
+local close_browser
+package.loaded['fileselect'] = { enter = function(_, callback) close_browser = callback end }
+local clears = 0
+screen.clear = function() clears = clears + 1 end
+key(3, 1)
+for _, co in ipairs(clocks) do
+  if coroutine.status(co) == "suspended" then coroutine.resume(co) end
+end
+redraw()
+check("while the file browser is open the script does not draw over it", Player.choosing and clears == 0)
+close_browser("cancel")
+for _, co in ipairs(clocks) do
+  if coroutine.status(co) == "suspended" then coroutine.resume(co) end
+end
+check("and draws again once it closes", not Player.choosing and clears == 1)
+screen.clear = nil
+package.loaded['fileselect'] = nil
+chosen_file = quad_wav
+key(3, 1)
+check("a file of four channels is refused", not engine_called("open") and Player.path == nil)
+chosen_file = loop_wav
+key(3, 1)
+check("K3 opens a chosen file and puts it in the file param",
+  engine_called("open", loop_wav) and params:get("fxh_file") == loop_wav and Player.duration == 10)
+key(2, 1)
+check("K2 plays it", engine_called("play", 0) and Player.playing and params:get("fxh_play") == 1)
+now_s = now_s + 12
+check("the position wraps when it loops", near(Player.position(), 2))
+key(2, 1)
+check("K2 stops it where it is", engine_called("stop") and not Player.playing and near(Player.at, 2)
+  and params:get("fxh_play") == 0)
+enc(2, 1)
+check("E2 seeks", near(Player.at, 3))
+key(1, 1) key(2, 1) key(1, 0)
+check("K1 + K2 turns loop off", params:get("fxh_loop") == 1 and engine_called("loop", 0) and not Player.playing)
+key(1, 1) key(2, 1)
+check("and on again", params:get("fxh_loop") == 2 and pcall(redraw))
+key(1, 0)
+params:set("fxh_loop", 1)
+params:set("fxh_play", 1)
+check("the play param plays from where it was", Player.playing and engine_called("play", 3))
+now_s = now_s + 8
+check("without loop it stops at the end and goes back to the start",
+  near(Player.position(), 0) and not Player.playing and params:get("fxh_play") == 0)
+enc(3, -10)
+check("E3 sets the file level", near(params:get("fxh_level"), 0.9) and engine_called("level", params:get("fxh_level")))
+enc(1, -1) enc(1, -1) -- MIX
+Console.select("file")
+key(2, 1)
+check("K2 on the file strip plays the file", Player.playing)
+now_s = now_s + 11
+for _, co in ipairs(clocks) do
+  if coroutine.status(co) == "suspended" then coroutine.resume(co) end
+end
+check("the end of the file is noticed on any page", not Player.playing and pcall(redraw))
+params:set("fxh_loop", 2)
+Console.select("out")
+key(3, 1)
+check("K3 on out mutes the engine level", params:get("engine_level") == -math.huge)
+
+sent = {}
+cleanup()
+check("at the end the meters stop and the monitor is back",
+  has("/fx/meter", "0") and near(monitor[#monitor], util.dbamp(-6)))
+check("with mutes undone first: out is the global engine level", params:get("engine_level") > -math.huge
+  and not Console.is_muted("engine_level"))
+stop_script()
+check("and the state is saved", util.file_exists(tmp .. "/data/fx/last.pset"))
+local saved = io.open(tmp .. "/data/fx/last.pset"):read("a")
+check("with the script's ids prefixed, and without play or mutes",
+  saved:find('"fxh_level"', 1, true) and not saved:find('fxh_play', 1, true) and not saved:find("fxh_mute_", 1, true))
+host_start()
+local opens = 0
+for _, c in ipairs(engine_calls) do if c[1] == "open" then opens = opens + 1 end end
+check("the saved file is opened once at start", opens == 1)
+check("the next start reads it back, without turning the input up again",
+  near(params:get("fx_input_level"), 0.5) and engine_called("open", loop_wav) and core.rack.insert[1] == loaded
+  and near(params:get("fxh_level"), 0.9))
+local function fx_values_at(path)
+  local text, count = io.open(path):read("a"), 0
+  for _, id in ipairs(core.ids) do
+    if text:find('"' .. id .. '":', 1, true) then count = count + 1 end
+  end
+  return count
+end
+check("with keep rack off, a PSET holds the whole console", fx_values_at(tmp .. "/data/fx/last.pset") > 0)
+
+-- keep rack on: PSETs leave the rack out, and last.fxs brings it back
+core.set_persist(true)
+params:set("fx_input_level", 0.3)
+params:set("fx_send_a_level", 0.4)
+cleanup()
+check("with keep rack on the state PSET holds only the script's own params",
+  fx_values_at(tmp .. "/data/fx/last.pset") == 0
+  and io.open(tmp .. "/data/fx/last.pset"):read("a"):find('"fxh_level"', 1, true) ~= nil)
+check("and the rack is saved as a scene outside the scene list", util.file_exists(tmp .. "/data/fx/last.fxs")
+  and not tab.contains(presets.scenes(), "last"))
+-- as after a restart: nothing is running
+core.settings.persist = false
+stop_script()
+core.settings.persist = true
+host_start()
+check("after a restart with keep rack on the rack and its levels come back",
+  core.rack.insert[1] == loaded and near(params:get("fx_input_level"), 0.3)
+  and near(params:get("fx_send_a_level"), 0.4) and has("/fx/send", "a level 0.4"))
+check("with the script's own params from its PSET", near(params:get("fxh_level"), 0.9))
+host_stop()
+
+-- a rack that is running wins over the saved one
+start_script(script_init)
+params:set("fx_input_level", 0.6)
+stop_script()
+host_start()
+check("starting with a live rack leaves it alone", near(params:get("fx_input_level"), 0.6)
+  and core.rack.insert[1] == loaded and not has("/fx/input", "level 0.3"))
+host_stop()
+
+-- keep rack off again: last.pset brings the console back, last.fxs is not read
+core.set_persist(false)
+start_script(script_init)
+stop_script()
+host_start()
+params:set("fx_input_level", 0.2)
+local kept = core.rack.insert[1]
+cleanup()
+-- a saved scene that says otherwise
+local f = io.open(tmp .. "/data/fx/last.fxs", "w") f:write('"fx_input_level": 0.7\n') f:close()
+stop_script()
+host_start()
+check("with keep rack off the console comes from its PSET, not the saved scene",
+  near(params:get("fx_input_level"), 0.2) and kept ~= nil and core.rack.insert[1] == kept)
+host_stop()
+
+core.enabled = false
+start_script(function() dofile(pwd .. "/fx.lua") init() end)
+check("without the mod enabled the script only says so", pcall(redraw) and pcall(key, 2, 1) and pcall(enc, 1, 1))
+cleanup()
+stop_script()
+core.enabled = true
+norns.state.data, norns.state.shortname = script_state.data, script_state.shortname
 
 os.execute("rm -rf " .. tmp)
 -- param layout --------------------------------------------------------------

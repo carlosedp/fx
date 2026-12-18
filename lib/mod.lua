@@ -50,6 +50,9 @@ end
 core.enabled = true
 
 -- the rack page, with the mod's settings as its last rows
-mods.menu.register(mod_name, require 'fx/lib/page')
+mods.menu.register(mod_name, require('fx/lib/page').new{
+  redraw = function() mods.menu.redraw() end,
+  exit = function() mods.menu.exit() end,
+})
 
 return core

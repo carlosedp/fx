@@ -159,19 +159,23 @@ function Presets.scene_path(name)
   return exists(path) and path or nil
 end
 
+--- Save every fx param, in the scene format, to a file of any path.
+function Presets.save_scene_file(path)
+  return write(path, "fx scene", core.ids)
+end
+
 function Presets.save_scene(name)
   name = clean(name)
   if name == "" then return nil end
   util.make_dir(scene_dir())
-  if write(scene_dir() .. name .. ".fxs", "fx scene", core.ids) then return name end
+  if Presets.save_scene_file(scene_dir() .. name .. ".fxs") then return name end
   return nil
 end
 
---- Load a scene. Units the scene does not mention leave the rack, so the
--- result does not depend on what was loaded before.
-function Presets.load_scene(name)
-  local path = Presets.scene_path(name)
-  if not path then return false end
+--- Load a scene from a file of any path. Units the scene does not mention
+-- leave the rack, so the result does not depend on what was loaded before.
+function Presets.load_scene_file(path)
+  if not (path and exists(path)) then return false end
   local mentioned = {}
   for line in io.lines(path) do
     local id = line:match('^"(.-)"%s*:')
@@ -183,6 +187,10 @@ function Presets.load_scene(name)
   end
   core.read_file(path, core.is_fx_id, false)
   return true
+end
+
+function Presets.load_scene(name)
+  return Presets.load_scene_file(Presets.scene_path(name))
 end
 
 function Presets.delete_scene(name)

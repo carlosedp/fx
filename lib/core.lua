@@ -35,6 +35,7 @@ Core.max_instances = 4
 Core.softcut = false   -- softcut is patched through the rack
 Core.requested = nil   -- the rack the running script asked for in init
 Core.enabled = false   -- set by mod.lua: the mod is loaded, not just installed
+Core.after_restore = nil -- set by the fx host script in init: run once its fx params are restored
 
 local chain_by_id = {}
 for _, c in ipairs(Core.chains) do
@@ -1153,6 +1154,12 @@ function Core.request(spec)
   return true
 end
 
+--- Whether the next restore keeps a running rack: with keep rack on, after an
+-- earlier script, or with a rack set up on the rack page before any script.
+function Core.has_live()
+  return Core.settings.persist and (next(Core.live) ~= nil or not rack_is_empty())
+end
+
 --- Give the new script's fx params their values and make SC match.
 -- Precedence: the live rack (persist on) or the fx values in the PSET the
 -- script read (persist off) > the rack the script requested > the default
@@ -1161,9 +1168,7 @@ end
 function Core.restore()
   local presets = require 'fx/lib/presets'
   presets.apply_defaults()
-  -- the rack may have been set up on the rack page before any script ran
-  local have_live = Core.settings.persist and (next(Core.live) ~= nil or not rack_is_empty())
-  if have_live then
+  if Core.has_live() then
     -- station mode: the rack kept running; params take the live values
     for _, id in ipairs(Core.ids) do
       local value = Core.live[id]
@@ -1192,6 +1197,7 @@ function Core.restore()
   bang_fx_params()
   Core.sync_params()
   _menu.rebuild_params()
+  if Core.after_restore then Core.after_restore() end
 end
 
 ----------------------------------------------------------------------------
@@ -1283,6 +1289,7 @@ function Core.post_cleanup()
   Core.refresh_scenes = nil
   Core.pset_file = nil
   Core.requested = nil
+  Core.after_restore = nil
   Core.tempo_clock = nil -- core cancels it after this hook
   if not Core.settings.persist then
     Core.set_softcut(false)

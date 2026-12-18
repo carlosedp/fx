@@ -52,6 +52,7 @@ fork { try {
 	var step = { |name, dur, f| marks[name] = mark; f.value; dur.wait; mark = mark + dur };
 	var meterDry, meterDrive, meterCount = 0, lastMeter;
 	var copies, unitsPath, unitsText, feedPeak, feedSyn, feedMeter;
+	var player, playerPath, playerFile, playerOut;
 	// stands in for matron: keeps the last /fx/meter message
 	FxRack.matron = (sendMsg: { |self ... msg| lastMeter = msg; meterCount = meterCount + 1 });
 	s.bootSync;
@@ -266,6 +267,46 @@ fork { try {
 	FxRack.setMeter(false);
 	src.set(\gate, 0);
 	0.2.wait;
+
+	// the fx host script's file player: a file streamed onto the main bus
+	FxPlayer.addDefs(s);
+	playerPath = Platform.defaultTempDir +/+ "fx_player_test.wav";
+	playerFile = SoundFile.new.headerFormat_("WAV").sampleFormat_("float").numChannels_(2).sampleRate_(48000);
+	playerFile.openWrite(playerPath);
+	playerFile.writeData(FloatArray.fill(48000 * 2, { |i| sin(2pi * 330 * (i div: 2) / 48000) * 0.5 }));
+	playerFile.close;
+	s.sync;
+	player = FxPlayer(s, 0, s.defaultGroup);
+	check.("the player opens a stereo file and knows its length",
+		player.open(playerPath) and: { (player.duration - 1).abs < 0.001 } and: { player.numChannels == 2 });
+	FxRack.setMeter(true);
+	player.play(0);
+	0.4.wait;
+	playerOut = lastMeter[4];
+	player.stop;
+	0.6.wait;
+	check.("it plays onto the main bus and stops (out % then %)".format(playerOut.round(0.01), lastMeter[4].round(0.01)),
+		((playerOut - 0.5).abs < 0.05) and: { lastMeter[4] < 0.01 });
+	player.play(0);
+	player.stop;
+	0.5.wait;
+	check.("a stop before the file is cued still stops it (out %)".format(lastMeter[4].round(0.01)), lastMeter[4] < 0.01);
+	player.loop = 0;
+	player.play(0.8);
+	1.wait;
+	playerOut = lastMeter[4];
+	player.loop = 1;
+	player.play(0.8);
+	0.6.wait;
+	check.("without loop it ends with the file, with loop it goes on (out % and %)".format(playerOut.round(0.01), lastMeter[4].round(0.01)),
+		(playerOut < 0.01) and: { (lastMeter[4] - 0.5).abs < 0.05 });
+	player.play(0.2);
+	0.3.wait;
+	check.("a jump keeps it playing (out %)".format(lastMeter[4].round(0.01)), (lastMeter[4] - 0.5).abs < 0.05);
+	player.free;
+	0.2.wait;
+	FxRack.setMeter(false);
+	File.delete(playerPath);
 
 	if(failures.isEmpty) { "PASS".postln } { ("FAILED: " ++ failures.size).postln };
 	s.quit;

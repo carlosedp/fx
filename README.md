@@ -8,7 +8,7 @@ This is v2, written for norns 3.x. It replaces v1 in `dust/code/fx`; do not
 keep both installed. v1 plugins and v1-aware engines keep working. Routing
 softcut through the rack uses the audio routing functions of 3.x and is left
 out where norns does not have them.
-Design notes: [docs/DESIGN.md](docs/DESIGN.md).
+User manual: [MANUAL.md](MANUAL.md). Design notes: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Signal flow
 
@@ -193,7 +193,8 @@ normal size and shows more decimals meanwhile; use this for a fine dry/wet
 too. Params that count or choose keep their normal step. Hold K1 for a moment before pressing K3: a quick
 tap of K1 leaves the menu, as everywhere on norns.
 
-The last row of an opened effect is **copies**: how many of that effect the
+An opened effect ends with **preset** (E3 picks one of the effect's presets,
+K3 loads it), **save preset...** and **copies**: how many of that effect the
 rack offers, up to four. A second copy appears among the effects as
 "<effect> 2" and can be loaded at once; its own params (and so its place in
 scenes) come with the next script start. Copies share the effect's presets.
@@ -222,7 +223,65 @@ Below the rack:
 The page and the params menu show the same things; change them in either.
 With no script loaded you can still place, move and bypass effects and set
 dry/wet, but effect params, sends, input and scenes need a running
-script.
+script: load the **fx** script below for those.
+
+### The fx script
+
+The mod also installs a script, **fx** in SELECT, that makes the rack a
+mixing console of its own: for processing what is patched into the norns
+inputs, or a sound file, with no other script. It needs the mod enabled.
+E1 switches between three pages.
+
+**MIX** has a strip for each level the rack has, with the rack's meters:
+
+![MIX: console strips with faders and meters, a file playing](docs/img/fx-mix.png)
+
+| strip | fader (E3) | K2 |
+|---|---|---|
+| in | the audio inputs into the rack | stereo / mono (mono sums both inputs: one guitar on input 1 reaches both sides) |
+| file | the file player | play / stop |
+| snd, ret (a, b) | a send's level and its return | where it taps / where it returns: pre or post insert |
+| out | the rack's output, which is LEVELS > engine | the dry input monitor on / off |
+
+E2 selects a strip; K3 mutes it, and K3 again brings the level back.
+Play and each mute are also params (`fxh_play`, `fxh_mute_in` ...
+`fxh_mute_out`), for MIDI maps; they are not saved in PSETs.
+Meters: the rack's input on `in`, each send's effects on its `ret`, the
+rack's output on `out`.
+
+**RACK** is the rack page from SYSTEM > MODS > fx, with everything working
+since a script is running: effects, order, bypass, dry/wet, each effect's
+params and presets, the sends and input routing, and scenes.
+
+![RACK: the rack page inside the script, two inserts loaded](docs/img/fx-rack.png)
+
+**FILE** plays a mono or stereo sound file from `dust/audio` through the rack:
+K3 chooses a file, K2 plays and stops, E2 seeks and E3 sets its level. It
+loops unless loop is turned off with K1 + K2 (hold K1 first) or in the
+params menu. The file streams from disk,
+so it can be any length.
+
+![FILE: a file playing, with its position and level](docs/img/fx-file.png)
+
+Notes:
+
+- The norns monitor (the dry input, mixed after the rack) is muted while the
+  script runs, so you hear the input through the rack only; `out` K2 or the
+  `dry monitor` param brings it back. LEVELS > monitor is restored when the
+  script ends.
+- At its first start the script turns the input level up.
+- When the script ends it saves its own settings to `dust/data/fx/last.pset`
+  and the rack, input and send levels as a scene, `dust/data/fx/last.fxs`
+  (not listed with the scenes), and reads them back at the next start: the
+  console comes back as you left it, also after a restart. With **keep
+  rack** on, a rack that is already running wins and the saved scene is
+  loaded only when nothing runs; with it off, `last.pset` holds the whole
+  console and the saved scene is not used.
+- PSETs saved from the script's params menu hold the whole console only with
+  **keep rack** off. With it on they hold the script's own settings: file,
+  level, loop and dry monitor.
+- `out` is the norns engine level, which every script shares. Mutes are
+  undone when the script ends.
 
 ## Writing an effect
 

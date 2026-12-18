@@ -86,6 +86,14 @@ motion.
    "Restoring values" in the design. Saved racks are called scenes everywhere.
    Lua-tested, not yet on hardware.
 
+10. The fx script (`fx.lua`, `lib/host/`, engine `FxPlayer`): the rack as a
+    mixing console for the audio inputs or a sound file. MIX, RACK and FILE
+    pages. Saved state: the script's params in `dust/data/fx/last.pset`, the
+    rack in `dust/data/fx/last.fxs`, loaded with keep rack on when no rack
+    is live (see "The fx script" in the design). Its RACK page is an
+    instance of the rack page (`Page.new`), and the meters are a shared
+    module (`lib/meter.lua`).
+
 ## Next
 
 What is left is hardware. Check the items above on a device (`test/run.lua`
@@ -114,8 +122,10 @@ Smaller open items:
 - The sidechain source switches without a fade.
 - Rack page ideas not done: moving an effect between chains with K1 + E2,
   clipping hold on the meters, per-effect presets on the page, K1 + K2 (free).
-- The page's param rows need a running script. Making fx params exist with
-  no script is the fix if the user wants it; see "Rack page" in the design.
+- The menu page's param rows need a running script; the fx script is the
+  way to have one that does nothing else.
+- The fx script's player has no speed or pitch control and no waveform; the
+  position is estimated in Lua, not read from SC.
 - If matron restarts on its own while the page is open, SC keeps sending
   meter messages until the page is opened and closed again.
 - Params a v1 plugin sets up without the helper API (e.g. `fx_resonator`'s
@@ -131,8 +141,13 @@ test/run_sc.sh                            # audio click test, local scsynth
 ```
 
 Both must pass before committing. `run.lua` defaults to `~/git/norns/lua`.
-`run_sc.sh` needs sclang, scsynth and JACK (pipewire-jack works); it does not
-connect to the speakers.
+It needs Lua 5.3 exactly: norns' `util` calls `math.pow`, which 5.4 and 5.5
+no longer have (`make generic` of the 5.3.6 source works where no package
+exists). `run_sc.sh` needs sclang, scsynth and JACK (pipewire-jack works); it
+does not connect to the speakers. Without `pw-jack`, `jackd -d dummy` and
+`Server.program = "exec scsynth"` in a copy of the test run it. Under WSL
+with SC 3.13 the defs using `CheckBadValues` do not load, so most checks
+fail there.
 
 ### On the device
 
@@ -253,6 +268,22 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
   `x = d[k] ?? { d[k] = v }` does not give you `v`.
 - **Mod load order is not alphabetical**, and `system_post_startup` can run
   before sclang listens; `/fx/ensure` is sent again at every `script_pre_init`.
+- **`lib/engine/` is excluded from `run_sc.sh`**: an engine subclasses norns'
+  `CroneEngine`, which a plain sclang does not have. Keep engine classes
+  there and their logic in a class of its own in `lib/` (as `FxPlayer`).
+- **norns frees the engine before the script's `cleanup` runs**: no engine
+  commands in cleanup.
+- **The fx script shares `dust/data/fx/` with the mod** (its
+  `norns.state.data`): its PSETs and `last.pset` sit next to settings,
+  presets and scenes.
+- **fileselect in play mode puts the script's `redraw` back.** It sets
+  `redraw = norns.none`, then calls `norns.menu.init()`, which restores
+  `norns.script.redraw`: a script drawing on a timer paints over the file
+  list. The fx script checks `Player.choosing` in `redraw`. textentry sets
+  its no-op after `menu.init` and is not affected.
+- **Driving the fx script over the REPL: `enc(1, d)` moves one page per
+  call**, whatever `d` is, and K3 on RACK toggles bypass. Check the page
+  before sending keys, and do not send input while the user is playing.
 - **xruns at restart and script load are normal on some devices.** Judge a
   change by the per-minute count in `journalctl -u norns-jack` while idle and
   while exercising the rack.
