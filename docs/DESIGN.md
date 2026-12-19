@@ -281,7 +281,7 @@ slots and `send b` with its two, then `sidechain`, `mod 1`, `scene`,
 | E3 | the row's value: dry/wet of an insert, input or send level, a setting, which rack |
 | K3 | bypass an effect; load the rack shown; save a rack |
 | K1 + E2 | move the effect within its chain (swaps with the neighbour) |
-| K1 + E3 | scroll through the effects; releasing K1 loads the one shown |
+| K1 + E3 | on a slot, scroll through the effects; releasing K1 loads the one shown. On a level, fine adjustment |
 | K1 + K3 | open the row |
 | K2 | back |
 
@@ -293,6 +293,14 @@ send effect has no dry/wet. An opened effect ends with a `copies` row, which
 is not a param but the unit's number of instances. E2 selects, E3 changes, K3 toggles a switch, K2
 or K1 + K3 goes back. Params a v1 plugin adds without the helper API are not
 in `param_ids` and so not listed.
+
+Fine adjustment is K1 + E3, at 1/20 of a step as in the stock params menu.
+There the gesture is hold K3 + E3, because K1 + E3 folds groups; here K3 acts
+on press (bypass, switches), so K1 is the modifier. A slot row's K1 + E3 is
+taken by loading, so its fine dry/wet is in the opened row. Only controls and
+tapers are scaled: a number or option would be left holding a fraction.
+Controls without a formatter show five digits while K1 is held, since their
+normal two decimals hide most fine steps.
 
 What works without a script: the rack, order, dry/wet and bypass, which are
 in the model. Everything else on the page is a param and exists only while a

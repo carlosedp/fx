@@ -5,12 +5,13 @@
 --   E3        the row's value: dry/wet of an insert, a level, a setting
 --   K3        bypass an effect; load or save a rack
 --   K1 + E2   move the effect within its chain
---   K1 + E3   scroll through the effects; releasing K1 loads the one shown
+--   K1 + E3   on a slot: scroll through the effects; releasing K1 loads the
+--             one shown. On a level: fine adjustment
 --   K1 + K3   open the row: an effect's params, a send's or the input's routing
 --   K2        back
 --
--- In an opened row E2 selects a param, E3 changes it, K3 toggles a switch
--- and K2 goes back to the rack.
+-- In an opened row E2 selects a param, E3 changes it (K1 + E3 finely), K3
+-- toggles a switch and K2 goes back to the rack.
 --
 -- The page is a second view of the same state as the params menu. It reads
 -- the core's model and changes it through the core and the params, so the
@@ -28,6 +29,7 @@ local ROW_Y, ROW_H = 17, 9
 local NAME_X, VALUE_X = 24, 100
 local METER_X, METER_TOP, METER_BOTTOM = 106, 12, 54
 local METER_FLOOR = -48 -- dB at the bottom of a meter
+local FINE = 1 / 20 -- of a normal step, as in the stock params menu
 local NEEDS_SCRIPT = "needs a running script"
 
 local rows = {}
@@ -120,19 +122,32 @@ local function is_switch(id)
   return p.t == params.tBINARY and p.behavior == "toggle"
 end
 
-local function value_text(id)
+-- Only continuous params can move by part of a step: a number or an option
+-- would be left holding a fraction.
+local function is_continuous(id)
+  local t = params:lookup_param(id).t
+  return t == params.tCONTROL or t == params.tTAPER
+end
+
+-- fine: show more digits. A control without a formatter is rounded to two
+-- decimals, which hides most fine steps.
+local function value_text(id, fine)
   if not has(id) then return "-" end
   if is_switch(id) then return params:get(id) > 0 and "on" or "off" end
+  local p = params:lookup_param(id)
+  if fine and p.t == params.tCONTROL and not p.formatter then
+    return string.format("%.5g", p:get()) .. " " .. p.controlspec.units
+  end
   return tostring(params:string(id))
 end
 
-local function change(id, d)
+local function change(id, d, fine)
   if not has(id) then
     note = NEEDS_SCRIPT
   elseif is_switch(id) then
     params:set(id, d > 0 and 1 or 0)
   else
-    params:delta(id, d)
+    params:delta(id, fine and is_continuous(id) and d * FINE or d)
   end
 end
 
@@ -388,7 +403,7 @@ local function list_enc(n, d)
     if row.kind == "setting" then
       row.delta(d)
     elseif row.kind == "param" then
-      change(row.id, d)
+      change(row.id, d, held())
     elseif row.kind == "scene" then
       local list = scene_list()
       if #list > 0 then
@@ -409,7 +424,7 @@ function Page.enc(n, d)
       detail.selected = util.clamp(detail.selected + step(d), 1, #detail.ids)
     elseif n == 3 then
       local id = detail.ids[detail.selected]
-      if type(id) == "table" then id.delta(d) else change(id, d) end
+      if type(id) == "table" then id.delta(d) else change(id, d, held()) end
     end
   else
     list_enc(n, d)
@@ -488,7 +503,7 @@ local function draw_list()
     if row.kind == "slot" then
       draw_slot(line, here, row)
     elseif row.kind == "param" then
-      draw_row(line, here, row.label, value_text(row.id), not has(row.id))
+      draw_row(line, here, row.label, value_text(row.id, here and held()), not has(row.id))
     elseif row.kind == "scene" then
       local name = scene_shown()
       local pending = here and scene_pick and name ~= scene
@@ -510,7 +525,8 @@ local function draw_detail()
       draw_row(line, i == detail.selected, id.name, id.value())
     else
       local name = has(id) and params:lookup_param(id).name or id
-      draw_row(line, i == detail.selected, string.sub(name, 1, 13), string.sub(value_text(id), 1, 9))
+      local here = i == detail.selected
+      draw_row(line, here, string.sub(name, 1, 13), string.sub(value_text(id, here and held()), 1, 9))
     end
   end
 end
@@ -521,9 +537,14 @@ function Page.redraw()
   if note then
     title, bright = note, true
   elseif detail then
-    title, bright = detail.title, true
+    title, bright = alt and "E3 fine K3 back" or detail.title, true
   elseif alt then
-    title, bright = "E2 move E3 load K3 open", true
+    local kind = rows[selected].kind
+    if kind == "slot" then
+      title, bright = "E2 move E3 load K3 open", true
+    elseif kind == "param" then
+      title, bright = "E3 fine K3 open", true
+    end
   end
   screen.level(bright and 15 or 4)
   screen.move(0, 7)

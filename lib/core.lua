@@ -393,8 +393,9 @@ function Core.sync_params()
 end
 
 local function display_mix(param)
-  local percent = util.round(param:get() * 100, 1)
-  return (100 - percent) .. "/" .. percent
+  -- one decimal, shown only when there is one, so that fine steps are visible
+  local percent = util.round(param:get() * 100, 0.1)
+  return string.format("%g/%g", 100 - percent, percent)
 end
 
 --- The slot row and the dry/wet control every unit has. Exactly two params,

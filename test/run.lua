@@ -587,6 +587,28 @@ params:set("fx_send_a_tap", 1)
 exits = 0
 page.key(2, 1)
 check("K2 closes the opened row, not the page", exits == 0)
+page.select("input")
+do
+  local level = params:get("fx_input_level")
+  params:set("fx_input_level", 0.5)
+  page.key(1, 1)
+  page.enc(3, 1)
+  local drawn = {}
+  local text_right = screen.text_right
+  screen.text_right = function(s) drawn[tostring(s)] = true end
+  page.redraw()
+  screen.text_right = text_right
+  page.key(1, 0)
+  check("K1 + E3 on a level is fine, and shown", near(params:get("fx_input_level"), 0.5005) and drawn["0.5005 "])
+  params:set("fx_input_level", level)
+end
+page.select("sidechain") -- an option: whole steps only
+page.key(1, 1)
+page.enc(3, 1)
+page.key(1, 0)
+check("K1 + E3 moves an option by whole steps", params:get("fx_key_source") == 2)
+page.enc(3, -1)
+
 page.select("ins 2") -- echo
 page.key(1, 1) page.key(3, 1) page.key(1, 0)
 check("opening does not bypass", params:get("fx_echo_bypass") == 0)
@@ -597,6 +619,23 @@ page.enc(2, 1) page.enc(2, 1) -- past dry/wet to time
 local time_before = params:get("fx_echo_time")
 page.enc(3, 5)
 check("and lists its params for E3", params:get("fx_echo_time") > time_before and pcall(page.redraw))
+do
+  local p = params:lookup_param("fx_echo_time")
+  local raw = p:get_raw()
+  page.key(1, 1)
+  page.enc(3, 1)
+  check("K1 + E3 in an opened row moves a twentieth of a step",
+    math.abs(p:get_raw() - raw - p:get_delta() / 20) < 1e-9 and pcall(page.redraw))
+  page.key(1, 0)
+  page.enc(2, -1) -- dry/wet
+  local mix = params:get("fx_echo_mix")
+  params:set("fx_echo_mix", 0.5)
+  page.key(1, 1)
+  page.enc(3, 2)
+  page.key(1, 0)
+  check("and the dry/wet shows it", params:string("fx_echo_mix") == "49.9/50.1")
+  params:set("fx_echo_mix", mix)
+end
 params:set("fx_echo_time", time_before)
 page.key(2, 1)
 page.select("a 1")

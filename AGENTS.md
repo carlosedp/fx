@@ -78,6 +78,9 @@ unit); a unit from the units file; `fx.request`; the rack page with the
 physical keys and encoders, above all the K1-hold gestures and the meters in
 motion.
 
+   Fine adjustment on the rack page is K1 + E3 (see "Rack page" in the design).
+   Lua-tested, not yet on hardware.
+
 9. Who owns the rack (branch `scenes-own-the-rack`): with "keep rack" on,
    PSETs neither hold nor change fx values, with it off they do; see
    "Restoring values" in the design. Saved racks are called scenes everywhere.

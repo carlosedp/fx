@@ -183,11 +183,14 @@ at the top the average / peak CPU of SuperCollider.
 | K3 | bypass on/off |
 | K1 + E2 | move the effect up or down in its chain |
 | K1 + E3 | scroll through the effects, release K1 to load the one shown (`-` empties the slot) |
+| K1 + E3 on a level | fine adjustment: the input, send and mod levels, sidechain gain |
 | K1 + K3 | open the row: an effect's params, or the routing of a send or the input |
 | K2 | back |
 
 In an opened row E2 selects a param, E3 changes it, K3 toggles a switch and
-K2 goes back to the rack. Hold K1 for a moment before pressing K3: a quick
+K2 goes back to the rack. K1 + E3 changes a value in steps a twentieth of the
+normal size and shows more decimals meanwhile; use this for a fine dry/wet
+too. Params that count or choose keep their normal step. Hold K1 for a moment before pressing K3: a quick
 tap of K1 leaves the menu, as everywhere on norns.
 
 The last row of an opened effect is **copies**: how many of that effect the
