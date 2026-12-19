@@ -26,6 +26,7 @@ Core.rack = {}       -- chain id -> index -> unit name
 Core.live = {}       -- param id -> last value, survives script changes
 Core.ids = {}        -- fx param ids of the running script, in menu order
 Core.is_fx_id = {}
+Core.pset_ids = {}   -- those a PSET may hold, see Core.sync_save
 Core.active = false  -- true while the running script has fx params
 Core.pset_file = nil -- PSET the script read during init
 Core.settings = { persist = true, fade = 0.05, instances = {} } -- instances: unit name -> copies
@@ -745,7 +746,32 @@ local function add_preset_params()
     params:lookup_param(id).save = false
   end
 
-  params:add_group("fx_presets", "fx presets", 15)
+  params:add_group("fx_presets", "fx scenes", 15)
+
+  params:add_separator("fx_scene_sep", "scenes")
+  unsaved_option("fx_scene_name", "scene")
+  trigger("fx_scene_load", "load", function()
+    if scene() ~= "-" then presets.load_scene(scene()) end
+  end)
+  trigger("fx_scene_save", "save", function()
+    if scene() == "-" then
+      ask_name("scene name", function(text) refresh_scenes(presets.save_scene(text)) end)
+    else
+      refresh_scenes(presets.save_scene(scene()))
+    end
+  end)
+  trigger("fx_scene_save_as", "save as...", function()
+    ask_name("scene name", function(text) refresh_scenes(presets.save_scene(text)) end)
+  end)
+  trigger("fx_scene_save_default", "save as default scene", function()
+    refresh_scenes(presets.save_scene(presets.DEFAULT))
+  end)
+  trigger("fx_scene_delete", "delete", function()
+    if scene() ~= "-" then
+      presets.delete_scene(scene())
+      refresh_scenes()
+    end
+  end)
 
   params:add_separator("fx_preset_sep", "effect presets")
   unsaved_option("fx_preset_unit", "effect")
@@ -777,31 +803,6 @@ local function add_preset_params()
     end
   end)
 
-  params:add_separator("fx_scene_sep", "rack scenes")
-  unsaved_option("fx_scene_name", "scene")
-  trigger("fx_scene_load", "load", function()
-    if scene() ~= "-" then presets.load_scene(scene()) end
-  end)
-  trigger("fx_scene_save", "save", function()
-    if scene() == "-" then
-      ask_name("scene name", function(text) refresh_scenes(presets.save_scene(text)) end)
-    else
-      refresh_scenes(presets.save_scene(scene()))
-    end
-  end)
-  trigger("fx_scene_save_as", "save as...", function()
-    ask_name("scene name", function(text) refresh_scenes(presets.save_scene(text)) end)
-  end)
-  trigger("fx_scene_save_default", "save as default rack", function()
-    refresh_scenes(presets.save_scene(presets.DEFAULT))
-  end)
-  trigger("fx_scene_delete", "delete", function()
-    if scene() ~= "-" then
-      presets.delete_scene(scene())
-      refresh_scenes()
-    end
-  end)
-
   refresh_presets()
   refresh_scenes()
   -- for the rack page, which saves scenes too
@@ -818,7 +819,7 @@ end
 -- name, after the rack's own groups:
 --
 --   fx  (separator)
---   fx rack >  fx input >  fx sends >  fx sidechain + mod >  fx presets >
+--   fx rack >  fx input >  fx sends >  fx sidechain + mod >  fx scenes >
 --   effects  (separator)
 --   comb >  delay >  grains >  shallows > ...
 --
@@ -1009,7 +1010,37 @@ function Core.add_params()
   local ok, err = pcall(Core.organize_params)
   if not ok then print("fx: organizing params failed, left as added: " .. tostring(err)) end
   Core.blocks = {}
+  Core.pset_ids = {}
+  for _, id in ipairs(Core.ids) do
+    local p = params.lookup[id] and params:lookup_param(id)
+    if p and p.save ~= false then table.insert(Core.pset_ids, id) end
+  end
+  Core.sync_save()
   Core.active = true
+end
+
+--- With persist on the rack is the user's, kept in scenes, and PSETs leave
+-- the fx params out; with it off the rack is the script's and they are in.
+function Core.sync_save()
+  for _, id in ipairs(Core.pset_ids) do
+    if params.lookup[id] then params:lookup_param(id).save = not Core.settings.persist end
+  end
+end
+
+function Core.set_persist(on)
+  Core.settings.persist = on
+  if Core.active then Core.sync_save() end
+end
+
+-- What ParamSet.read is given as self with persist on: the paramset, but with
+-- no fx ids to look up. PSETs written with persist off, or by earlier
+-- versions, hold fx values that must not touch the rack. Actions the read
+-- fires use the real params, so a script can still set fx params from them.
+local function without_fx(set)
+  local lookup = setmetatable({}, { __index = function(_, id)
+    if not Core.is_fx_id[id] then return set.lookup[id] end
+  end })
+  return setmetatable({ lookup = lookup }, { __index = set, __newindex = set })
 end
 
 ----------------------------------------------------------------------------
@@ -1122,10 +1153,10 @@ function Core.request(spec)
 end
 
 --- Give the new script's fx params their values and make SC match.
--- Precedence: the live rack (persist on) > fx values in the PSET the script
--- read > the rack the script requested > the default scene > each unit's
--- default preset > built-in defaults. A request also fills an empty live
--- rack, and replaces one if it says so.
+-- Precedence: the live rack (persist on) or the fx values in the PSET the
+-- script read (persist off) > the rack the script requested > the default
+-- scene > each unit's default preset > built-in defaults. A request also
+-- fills an empty live rack, and replaces one if it says so.
 function Core.restore()
   local presets = require 'fx/lib/presets'
   presets.apply_defaults()
@@ -1148,7 +1179,7 @@ function Core.restore()
     if Core.requested then Core.apply_request(Core.requested) end
   else
     local found = 0
-    if Core.pset_file then found = Core.read_file(Core.pset_file, Core.is_fx_id) end
+    if Core.pset_file and not Core.settings.persist then found = Core.read_file(Core.pset_file, Core.is_fx_id) end
     if found == 0 then
       if not (Core.requested and Core.apply_request(Core.requested)) then
         presets.load_scene(presets.DEFAULT)
@@ -1211,6 +1242,7 @@ end
 function Core.reset_params()
   Core.ids = {}
   Core.is_fx_id = {}
+  Core.pset_ids = {}
   Core.blocks = {}
   Core.track_hooks()
   for _, name in ipairs(Core.names) do
@@ -1226,17 +1258,17 @@ function Core.pre_init()
   Core.pset_file = nil
   Core.requested = nil
   Core.load_units_file()
-  -- note which PSET the script reads in init; its fx values are applied once
-  -- the fx params exist. Instance override, removed again in post_init.
+  -- With persist off, note which PSET the script reads in init: its fx values
+  -- are applied once the fx params exist. With persist on, keep every PSET
+  -- read off the rack. Instance override, removed again in post_cleanup.
   local class_read = getmetatable(params).__index.read
   rawset(params, "read", function(self, filename, silent)
     Core.pset_file = pset_filename(filename)
-    return class_read(self, filename, silent)
+    return class_read(Core.settings.persist and without_fx(self) or self, filename, silent)
   end)
 end
 
 function Core.post_init()
-  rawset(params, "read", nil)
   -- the engine is loaded by now: get behind anything it put at the tail
   send("/fx/tail")
   Core.add_params()

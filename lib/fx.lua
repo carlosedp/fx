@@ -63,11 +63,11 @@ end
 -- Each chain (insert, a, b) is a list of effects in slot order: a name, or a
 -- table of the name and values for its dry/wet (`mix`), `bypass` and own
 -- params. Naming an effect twice uses a second copy if there is one. `params`
--- sets any fx param by id. A string instead of a table names a saved rack.
+-- sets any fx param by id. A string instead of a table names a scene.
 --
--- It is a request: the fx values of the PSET the script loads win, and so
--- does a rack the user already has running (with "keep rack" on), unless the
--- table has `replace = true`. Effects that are not installed are skipped.
+-- It is a request: with "keep rack" on a rack the user already has running
+-- wins, and with it off the fx values of the PSET the script loads do, unless
+-- the table has `replace = true`. Effects that are not installed are skipped.
 -- Returns false when the mod is not enabled or the request was not applied.
 function Fx.request(spec)
   return core.request(spec)

@@ -231,7 +231,9 @@ params:set("fx_res_slot", 4)
 check("and its slot works", core.rack.insert[1] == "fx_res" and has("/fx/slot", "insert 1 fx_res"))
 params:set("fx_res_slot", 1)
 check("fx params come after the script's own", params.lookup["script_param"] < params.lookup["fx_rack"])
-check("params.read override is removed", rawget(params, "read") == nil)
+stop_script()
+check("params.read override is removed at cleanup", rawget(params, "read") == nil)
+start_script(script_init)
 
 check("dry/wet hidden while the unit is not an insert", not params:visible("fx_distortion_slot_drywet"))
 check("defaults are sent to SC", has("/fx/set", "fx_distortion drive 0.5") and has("/fx/set", "echo time 0.3"))
@@ -360,11 +362,60 @@ check("live values win over the PSET", params:get("fx_distortion_drive") == 0.25
 check("rack kept", core.rack.insert[1] == "fx_distortion" and core.rack.b[1] == "echo")
 check("params mirror the kept rack", params:get("fx_distortion_slot") == 4 and params:get("fx_echo_slot") == 3
   and params:string("fx_b_1") == "echo")
-check("loading a PSET from the menu still applies fx values", (function()
-  params:read(1)
-  return params:get("fx_distortion_drive") == 0.8 and core.rack.insert[1] == "echo" and core.rack.insert[2] == "fx_distortion"
-    and core.rack.b[1] == nil
-end)())
+
+local presets = require "fx/lib/presets"
+-- the rack is the user's: PSETs neither change it nor hold it
+local function pset_text(n)
+  return io.open(norns.state.data .. string.format("script-%02d.pset", n)):read("*a")
+end
+-- the bound fx params; group headers and what a v1 plugin adds by itself stay
+local function fx_values_in(n)
+  local text, count = pset_text(n), 0
+  for _, id in ipairs(core.ids) do
+    if text:find('"' .. id .. '":', 1, true) then count = count + 1 end
+  end
+  return count
+end
+params:set("script_param", 9)
+sent = {}
+params:read(1)
+check("persist on: loading a PSET leaves the rack alone", params:get("fx_distortion_drive") == 0.25
+  and core.rack.insert[1] == "fx_distortion" and core.rack.b[1] == "echo" and #sent == 0)
+check("but applies the script's own params", params:get("script_param") == 3)
+params:set_action("script_param", function() params:set("fx_send_a_level", 0.7) end)
+params:set("script_param", 9, true)
+params:read(1)
+check("and a script's action can still set an fx param", params:get("fx_send_a_level") == 0.7)
+params:write(2)
+check("persist on: a PSET holds no fx values", fx_values_in(2) == 0
+  and pset_text(2):find('"script_param"', 1, true))
+presets.save_scene("kept")
+local scene_file = io.open(presets.scene_path("kept")):read("*a")
+check("a scene still does", scene_file:find('"fx_distortion_slot": 4', 1, true) and scene_file:find('"fx_distortion_drive": 0.25', 1, true))
+presets.delete_scene("kept")
+
+-- the setting takes effect at once, both ways
+page.select("keep rack")
+page.enc(3, -1)
+params:write(2)
+check("keep rack off puts the fx values in PSETs", pset_text(2):find('"fx_distortion_drive": 0.25', 1, true)
+  and not pset_text(2):find('"fx_ins_1"', 1, true))
+params:read(1)
+check("and loading one applies them", params:get("fx_distortion_drive") == 0.8
+  and core.rack.insert[1] == "echo" and core.rack.insert[2] == "fx_distortion" and core.rack.b[1] == nil)
+page.enc(3, 1)
+page.select("ins 1")
+params:write(2)
+check("and on takes them out again", core.settings.persist and fx_values_in(2) == 0)
+
+-- as after a restart: persist on, but no rack is running
+stop_script()
+core.settings.persist = false
+run_hook("script_post_cleanup")
+core.settings.persist = true
+start_script(script_init)
+check("persist on: the script's PSET does not fill an empty rack", core.rack.insert[1] == nil
+  and params:get("fx_distortion_drive") == 0.5)
 
 -- a full chain ----------------------------------------------------------------
 stop_script()
@@ -380,7 +431,6 @@ check("a fifth insert takes the last slot and the occupant leaves the rack",
 -- presets ---------------------------------------------------------------------
 stop_script()
 start_script()
-local presets = require 'fx/lib/presets'
 os.execute("mkdir -p " .. tmp .. "/code/plug/lib")
 do
   local f = io.open(tmp .. "/code/plug/lib/mod.lua", "w")
@@ -555,7 +605,7 @@ page.key(2, 1)
 check("opening an empty slot does nothing", exits == 1)
 
 -- racks are saved and loaded from the page
-page.select("save rack...")
+page.select("save scene...")
 typed = "from page"
 page.key(3, 1)
 check("a rack is saved with every fx param", (function()
@@ -565,10 +615,10 @@ check("a rack is saved with every fx param", (function()
   return text:find('"fx_echo_time"', 1, true) and text:find('"fx_pos_echo"', 1, true)
     and text:find('"fx_send_a_level"', 1, true) and text:find('"fx_bypass_fx_distortion"', 1, true)
 end)())
-check("and the fx presets group lists it", params:string("fx_scene_name") == "from page")
+check("and the fx scenes group lists it", params:string("fx_scene_name") == "from page")
 params:set("fx_echo_time", 1.25)
 core.set_row("insert", 1, nil)
-page.select("rack")
+page.select("scene")
 page.key(3, 1)
 check("K3 on the rack row loads the rack shown",
   core.rack.insert[1] == "fx_distortion" and near(params:get("fx_echo_time"), time_before))
@@ -609,9 +659,9 @@ page.enc(3, 1)
 page.key(1, 1) page.key(3, 1) page.key(1, 0)
 page.select("ins 2")
 page.key(1, 1) page.key(3, 1) page.key(1, 0)
-page.select("rack")
+page.select("scene")
 page.key(3, 1)
-page.select("save rack...")
+page.select("save scene...")
 typed = "no script"
 page.key(3, 1)
 check("rows that are params do nothing without a script",
@@ -933,9 +983,9 @@ do
     end
   end
   local layout = table.concat(top, " | ")
-  -- the head is fixed; after "fx presets" come only effect groups, sorted
+  -- the head is fixed; after "fx scenes" come only effect groups, sorted
   local head = "script param | S voices | voice | S fx | G fx rack | G fx input | G fx sends | "
-    .. "G fx sidechain + mod | G fx presets | S effects | "
+    .. "G fx sidechain + mod | G fx scenes | S effects | "
   local effects, sorted, all_groups = {}, true, true
   for item in layout:sub(#head + 1):gmatch("[^|]+") do
     local name = item:gsub("^%s+", ""):gsub("%s+$", "")

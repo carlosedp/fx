@@ -157,10 +157,10 @@ script then has these at the end of its params menu:
 - **fx sidechain + mod**: where the sidechain signal comes from and its gain,
   and the four mod values. They do nothing by themselves: effects that have a
   sidechain or follow a mod value read them.
-- **fx presets**: save and load presets per effect, and scenes of the whole
-  rack. "save as default" makes a preset the effect's starting values; "save
-  as default rack" makes a scene the rack for scripts that have no fx settings
-  of their own. Files live in `dust/data/fx/`.
+- **fx scenes**: save and load scenes, which are the whole rack, and presets
+  per effect. "save as default scene" makes a scene the one a script starts
+  with when no rack is running and it has none of its own; "save as default"
+  makes a preset the effect's starting values. Files live in `dust/data/fx/`.
 - one group per effect, with `slot` (none / send a / send b / insert; E3 then
   K3, as in the rack), dry/wet and the effect's own params.
 
@@ -193,7 +193,7 @@ tap of K1 leaves the menu, as everywhere on norns.
 The last row of an opened effect is **copies**: how many of that effect the
 rack offers, up to four. A second copy appears among the effects as
 "<effect> 2" and can be loaded at once; its own params (and so its place in
-PSETs) come with the next script start. Copies share the effect's presets.
+scenes) come with the next script start. Copies share the effect's presets.
 Older (v1) plugins have one copy.
 
 Below the sends are rows for the **sidechain** source and **mod 1**; open
@@ -201,18 +201,24 @@ them for the gain and the other mod values.
 
 Below the rack:
 
-- **rack** and **save rack...**: E3 picks a saved rack and K3 loads it; save
-  asks for a name. A saved rack holds everything: which effects are where,
-  the sends and input, and every effect's own settings. These are the same
-  racks as the scenes in **fx presets**.
-- **keep rack**: the rack keeps running across script changes, and a rack you
-  set up here is kept when a script starts. When off, each script starts from
-  its own PSET or the default rack.
+- **scene** and **save scene...**: E3 picks a scene and K3 loads it; save
+  asks for a name. A scene holds the whole rack: which effects are where, the
+  sends and input, and every effect's own settings. These are the same scenes
+  as in **fx scenes**, and they work with any script.
+- **keep rack**: who the rack belongs to.
+  - On (the default), it is yours: it keeps running across script changes, and
+    a script's PSETs neither save it nor change it. Save it as a scene. After
+    a restart the rack starts from the scene named `default`, if there is one.
+  - Off, it is the script's: PSETs save and recall it, and each script starts
+    from its own PSET or the default scene.
+
+  Older versions always put the rack in PSETs. Those PSETs still recall it,
+  with **keep rack** off. Saving over one with it on leaves the rack out.
 - **fade**: the fade time for loading and bypass.
 
 The page and the params menu show the same things; change them in either.
 With no script loaded you can still place, move and bypass effects and set
-dry/wet, but effect params, sends, input and saved racks need a running
+dry/wet, but effect params, sends, input and scenes need a running
 script.
 
 ## Writing an effect
@@ -290,7 +296,7 @@ Param types: `control` (default), `taper`, `number`, `option`, `binary`.
 `instances = 2` offers two copies. A Lua description replaces the specs.
 
 Factory presets go in `presets/<name>/<preset>.fxp` in the plugin's directory.
-Save them on the device from **fx presets** and copy them from
+Save them on the device from **fx scenes** and copy them from
 `dust/data/fx/presets/<name>/`.
 
 ## Scripts
@@ -311,12 +317,12 @@ end
 `insert`, `a` and `b` list effects in slot order: a name, or a table of the
 name with its dry/wet (`mix`), `bypass` and own params. An effect named twice
 uses a second copy if there is one. `params` sets any fx param by id, and a
-string instead of the table names a saved rack. Effects that are not
+string instead of the table names a scene. Effects that are not
 installed are skipped.
 
-It is a request. The fx values in the PSET the script loads come first, and
-with **keep rack** on so does a rack that is already running; add
-`replace = true` to take the rack over anyway. Called later than `init`, it
+It is a request. With **keep rack** on a rack that is already running comes
+first, and with it off the fx values in the PSET the script loads; add
+`replace = true` to take over a running rack anyway. Called later than `init`, it
 is applied at once under the same rule.
 
 ## Engines

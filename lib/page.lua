@@ -1,5 +1,5 @@
 -- fx rack page (SYSTEM > MODS > fx): the rack in signal order with meters
--- and CPU, saved racks, and the mod's two settings.
+-- and CPU, scenes, and the mod's two settings.
 --
 --   E2        select a row
 --   E3        the row's value: dry/wet of an insert, a level, a setting
@@ -14,7 +14,7 @@
 --
 -- The page is a second view of the same state as the params menu. It reads
 -- the core's model and changes it through the core and the params, so the
--- two views, PSETs and SC stay in step. The rack itself, dry/wet and bypass
+-- two views and SC stay in step. The rack itself, dry/wet and bypass
 -- work with no script loaded; rows that are params need a running script.
 
 local mods = require 'core/mods'
@@ -78,12 +78,12 @@ do
   for i = 1, core.mods do table.insert(ids, "fx_mod_" .. i) end
   table.insert(rows, { kind = "param", label = "mod 1", id = ids[1], ids = ids })
 end
-table.insert(rows, { kind = "scene", label = "rack" })
-table.insert(rows, { kind = "save", label = "save rack..." })
+table.insert(rows, { kind = "scene", label = "scene" })
+table.insert(rows, { kind = "save", label = "save scene..." })
 table.insert(rows, {
   kind = "setting", label = "keep rack",
   value = function() return core.settings.persist and "on" or "off" end,
-  delta = function(d) core.settings.persist = d > 0 end,
+  delta = function(d) core.set_persist(d > 0) end,
 })
 table.insert(rows, {
   kind = "setting", label = "fade",
@@ -183,8 +183,8 @@ local function open_detail(row)
 end
 
 ----------------------------------------------------------------------------
--- saved racks (scenes). A rack file holds every fx param: slots, order,
--- sends, input and each effect's own values.
+-- scenes. A scene holds every fx param: slots, order, sends, input and each
+-- effect's own values.
 
 local function scene_list()
   return presets.scenes()
@@ -225,12 +225,12 @@ local function save_scene()
       if name then
         scene, scene_pick = name, nil
         note = "saved " .. name
-        -- the scene row of the fx presets params group
+        -- the scene row of the fx scenes params group
         if core.refresh_scenes then core.refresh_scenes(name) end
       end
     end
     mods.menu.redraw()
-  end, scene_shown() or "", "rack name")
+  end, scene_shown() or "", "scene name")
 end
 
 ----------------------------------------------------------------------------

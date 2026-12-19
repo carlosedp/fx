@@ -12,7 +12,7 @@ v2 replaces v1 in the same `dust/code/fx` directory: both define
    bypassing effects, and tails that ring out.
 2. Serial insert chain with user-controlled order.
 3. Configurable routing: sends with pre/post tap and pre/post return.
-4. Per-fx presets, rack scenes and a default rack.
+4. Per-fx presets, rack scenes and a default scene.
 5. Works with unmodified scripts and with v1 plugins.
 6. A base for a modular audio station: softcut and ADC as sources, sidechain
    and modulation buses, tempo sync.
@@ -166,7 +166,7 @@ so no param, does.
   independently of which other plugins are installed. Setting these (PSET
   load) moves an occupant to the first free slot of the chain, or out of the
   rack if the chain is full, so the result does not depend on line order.
-- Unit params are added before fx rack, fx sends and fx presets (the rack
+- Unit params are added before fx rack, fx sends and fx scenes (the rack
   group needs every unit's slot id), but in the menu they come after: see
   "Param layout".
 - **Bypass** is a param of every unit: `fx_<unit>_bypass` in a v2 unit's own
@@ -194,7 +194,7 @@ moves the fx params into one layout:
 
 ```
 fx                       separator
-fx rack >  fx input >  fx sends >  fx sidechain + mod >  fx presets >
+fx rack >  fx input >  fx sends >  fx sidechain + mod >  fx scenes >
 effects                  separator, only when there are effects
 bitcrusher >  comb >  delay >  ... >  shallows >  ...    one group per effect, by name
 ```
@@ -234,17 +234,27 @@ and the effects are each one jump away.
 
 Restoring values at `script_post_init`:
 
-- **persist on** (default, "station mode"): the rack keeps running across
-  script changes and the new script's fx params take the live values.
-- **persist off**: the rack is cleared at cleanup, and fx values are re-read
-  from the PSET the script loaded in `init`.
+- **persist on** (default, "station mode"; "keep rack" on the page): the rack
+  is the user's. It keeps running across script changes and the new script's
+  fx params take the live values. PSETs neither hold nor change fx values;
+  scenes store the rack.
+- **persist off**: the rack is the script's. It is cleared at cleanup, and fx
+  values are re-read from the PSET the script loaded in `init`.
+
+One rule for who owns the rack, so that a PSET does the same whether it is
+read in `init` or loaded later from the menu. It takes two parts:
+`Core.sync_save` sets the `save` flag of the fx params, which keeps them out
+of PSETs being written, and an instance override of `params.read` hides the fx
+ids from the read (`without_fx`), since norns applies whatever a file holds,
+saved flag or not. The override stays until cleanup and checks the setting at
+each read, so the switch takes effect at once. Only params bound with
+`Core.bind` are covered: what a v1 plugin adds without the helper API is in
+neither scenes nor the live values, so it stays in PSETs.
 
 Until the fx params are complete (`Core.active`), their actions do nothing. A
 v1 plugin that adds its params from `script_pre_init` has them while `init`
 runs, and a `params:default()` or `params:bang()` there would otherwise replace
 the live values with defaults. The bang after restoring sends every value.
-
-PSETs loaded later from the params menu read fx params natively.
 
 With persist on, the model wins at script start: slot, position, dry/wet and
 bypass params are set from it before they are banged. A rack built on the
@@ -256,14 +266,14 @@ PSET or the default scene decides, as before.
 
 The mod's menu page (SYSTEM > MODS > fx, `lib/page.lua`) is a second view of
 the state the params menu shows, laid out as the rack instead of as groups.
-The params stay the store: PSETs, MIDI mapping and saved racks are made of
+The params stay the store: PSETs, MIDI mapping and scenes are made of
 them. The page reads the model and changes it only through the core
 (`set_row`, `swap`, `set_mix`, `set_bypass`) and the params, so the two views
 agree.
 
 Rows, in signal order: `input`, the four inserts, then `send a` with its two
-slots and `send b` with its two, then `sidechain`, `mod 1`, `rack`,
-`save rack...` and the two settings.
+slots and `send b` with its two, then `sidechain`, `mod 1`, `scene`,
+`save scene...` and the two settings.
 
 | Control | Action |
 |---|---|
@@ -291,9 +301,9 @@ the fx params exist with no script loaded would remove the limit but is not
 done: core clears the paramset after the last hook of a script change, and
 v1 plugins add their params from script hooks.
 
-The `rack` rows use the scenes of `lib/presets.lua`: E3 picks one (marked
-`?` until loaded), K3 loads it, `save rack...` asks for a name with the last
-rack's name filled in. A scene holds every fx param, so a saved rack is
+The `scene` rows use the scenes of `lib/presets.lua`: E3 picks one (marked
+`?` until loaded), K3 loads it, `save scene...` asks for a name with the last
+scene's name filled in. A scene holds every fx param, so it is
 complete: slots, order, sends, input and each effect's values.
 
 Loading an effect is scroll-then-confirm here as well: nothing is loaded
@@ -334,12 +344,13 @@ Files are `"id": value` lines, like a PSET.
 - A unit preset holds the unit's own params and its dry/wet, not its slot.
 - A scene holds every fx param: slots, positions, sends and all unit values.
   Loading a scene removes units it does not mention.
-- The **fx presets** params group has one effect selector with preset, load,
-  save, save as..., save as default and delete, and the same for scenes. One
+- The **fx scenes** params group (id `fx_presets`) has load, save, save as...,
+  save as default and delete for scenes, and the same for presets with an
+  effect selector. One
   shared group is used because v1 plugin groups have a fixed size.
 - The preset and scene named `default` are applied when a script starts.
-  Precedence: the live rack (persist on) > fx values in the PSET the script
-  read > the rack the script requested > default scene > each unit's default
+  Precedence: the live rack (persist on) or the fx values in the PSET the
+  script read (persist off) > the rack the script requested > default scene > each unit's default
   preset > built-in defaults.
   Defaults are not re-applied when a unit is placed, so moving a unit never
   discards edits.
@@ -487,9 +498,9 @@ PSETs, racks and MIDI maps need nothing new. `unit.base` names the original.
 
 `fx.request(spec)` (`lib/fx.lua`), called from a script's `init`, is kept
 until the fx params exist and applied in `Core.restore`. The spec lists
-effects per chain, with values, or names a saved rack. Precedence is in
-"Presets" below: the PSET's fx values win, and so does a kept rack unless
-the spec says `replace` or the rack is empty. After `init` it is applied at
+effects per chain, with values, or names a scene. Precedence is in
+"Presets" above: with persist off the PSET's fx values win, and with it on a
+kept rack does, unless the spec says `replace` or the rack is empty. After `init` it is applied at
 once. It returns false when the mod is installed but not enabled.
 
 ## Testing

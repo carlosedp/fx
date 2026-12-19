@@ -28,7 +28,7 @@ it; on hardware it has been checked to different depths:
    Checked on hardware.
 2. Lua core: registry, rack model, params, PSET restore, persist across
    scripts, settings page (`lib/core.lua`, `fx.lua`, `mod.lua`). Checked on
-   hardware, except start-up restore from a script's own PSET.
+   hardware, except start-up restore from a script's own PSET (persist off).
 3. Presets: per-effect presets, rack scenes, defaults (`lib/presets.lua`).
 4. Menu UX: rack rows and effect slot rows are scroll-with-E3, apply-with-K3
    (`lib/chooser.lua`).
@@ -40,7 +40,7 @@ it; on hardware it has been checked to different depths:
    settings rows; K1 + K3 opens a row (an effect's params, a send's or the
    input's routing); rows for input and send levels and for loading and
    saving racks. Driven over the REPL and checked by screenshot on hardware;
-   the opened-row view and the "save as..." name entry only partly.
+   the opened-row view and the "save scene..." name entry only partly.
 7. Step 6: softcut as a source, sidechain and modulation buses, tempo,
    single-file plugins through `dust/data/fx/units.lua`, multiple instances
    ("copies"), `fx.request`. See the sections of those names in the design.
@@ -78,6 +78,11 @@ unit); a unit from the units file; `fx.request`; the rack page with the
 physical keys and encoders, above all the K1-hold gestures and the meters in
 motion.
 
+9. Who owns the rack (branch `scenes-own-the-rack`): with "keep rack" on,
+   PSETs neither hold nor change fx values, with it off they do; see
+   "Restoring values" in the design. Saved racks are called scenes everywhere.
+   Lua-tested, not yet on hardware.
+
 ## Next
 
 What is left is hardware. Check the items above on a device (`test/run.lua`
@@ -88,6 +93,9 @@ exists outside the click test; one is needed to hear them.
 
 Smaller open items:
 
+- The click test's "a source placed after the rack is missed" check is flaky:
+  it sometimes reads 0.01 where it expects silence (2 of 5 runs on
+  2026-12-19, with no SC change). Run it again before suspecting a change.
 - A one-off `clock.resume` thread error was seen once on a script load;
   watch for a repeat. Leave core unpatched.
 - Crone's REVERB "input softcut" does nothing while softcut is in the rack
@@ -193,6 +201,10 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
   give the same result whatever the line order and whatever was loaded
   before; that is why slot/position params move occupants instead of
   dropping them, while rack rows (applied by hand) replace.
+- **norns applies whatever a PSET holds, `save` flag or not.** Keeping the
+  rack out of PSETs takes both the flag (`Core.sync_save`) and the
+  `params.read` override, which stays in place until cleanup. Change the
+  setting with `Core.set_persist`, not by writing `Core.settings.persist`.
 - **The stock params menu applies option params on every encoder step.** Use
   `Chooser` for anything that loads or moves an effect.
 - **Rack row option lists depend on what is installed**, so rack rows are
