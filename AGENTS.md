@@ -99,8 +99,9 @@ Smaller open items:
 - The click test's "a source placed after the rack is missed" check is flaky:
   it sometimes reads 0.01 where it expects silence (2 of 5 runs on
   2026-12-19, with no SC change). Run it again before suspecting a change.
-- A one-off `clock.resume` thread error was seen once on a script load;
-  watch for a repeat. Leave core unpatched.
+- A `clock.resume` "thread expected" error was seen once on a script load,
+  and again on 2026-12-19 (once in a session, three times as norns-main was
+  stopped for a restart). Cause not looked into. Leave core unpatched.
 - Crone's REVERB "input softcut" does nothing while softcut is in the rack
   (documented, not hidden; see the design).
 - Scenes saved before step 4 do not mention the input and send-to-send

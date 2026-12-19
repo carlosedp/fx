@@ -698,6 +698,18 @@ page.enc(3, 1)
 page.key(1, 1) page.key(3, 1) page.key(1, 0)
 page.select("ins 2")
 page.key(1, 1) page.key(3, 1) page.key(1, 0)
+local function title_after_opening(label)
+  page.select(label)
+  page.key(1, 1) page.key(3, 1) page.key(3, 0) page.key(1, 0)
+  local text, first = screen.text, nil
+  screen.text = function(s) first = first or s end
+  page.redraw()
+  screen.text = text
+  return first
+end
+check("opening a row without a script says why, also after the keys are released",
+  title_after_opening("ins 2") == "needs a running script")
+check("and so does an empty slot", title_after_opening("a 2") == "empty slot")
 page.select("scene")
 page.key(3, 1)
 page.select("save scene...")

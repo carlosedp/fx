@@ -41,7 +41,7 @@ local detail = nil    -- the opened row: { title, ids, selected }; an entry of
                       -- ids is a param id or a { name, value(), delta(d) } row
 local scene = nil     -- the rack last loaded or saved here
 local scene_pick = nil
-local note = nil      -- a message in the title line until the next input
+local note = nil      -- a message in the title line until the next press or turn
 local modal = false   -- textentry has the screen
 local open = false
 local meter = { 0, 0, 0, 0 }
@@ -177,7 +177,10 @@ local function open_detail(row)
   local extra
   if row.kind == "slot" then
     local name = occupant(row)
-    if not name then return end
+    if not name then
+      note = "empty slot"
+      return
+    end
     local unit = core.units[name]
     title = row.label .. " " .. unit.label
     ids = { unit.bypass_id }
@@ -355,7 +358,9 @@ end
 
 function Page.key(n, z)
   listen()
-  note = nil
+  -- not on release: the release of the very press that set the note would
+  -- wipe it before it could be read
+  if z == 1 then note = nil end
   if n == 1 then
     alt = z == 1
     if z == 0 then apply_candidate() end
