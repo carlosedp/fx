@@ -1,0 +1,229 @@
+// The four-track tape of the fx host script (FxTape), checked in its buffers
+// sample by sample: what a take holds, that printing a track through the rack
+// keeps its place, undo, loops, and what is on disk afterwards.
+//
+//   test/run_sc.sh tape_test
+//
+// On a device, load it into the running sclang after removing the lines
+// marked "local"; it plays a quiet test tone.
+(
+var failures = List.new;
+// Comparing whole tracks takes seconds on a norns, and a routine that is late
+// shortens its next waits to catch up; an answer from the server ends that.
+var check = { |label, cond|
+	if(cond.not) { failures.add(label) };
+	("  " ++ if(cond) { "ok   " } { "FAIL " } ++ label).postln;
+	FxRack.server.sync;
+};
+
+"SC_JACK_DEFAULT_INPUTS".setenv("");   // local
+"SC_JACK_DEFAULT_OUTPUTS".setenv("");   // local
+if("which pw-jack > /dev/null".systemCmd == 0) { Server.program = "exec pw-jack scsynth" } { Server.program = "exec scsynth" };   // local
+Server.default.options.sampleRate = 48000;   // local
+
+
+// a step that never answers must not hold up the run
+SystemClock.sched(45, { "TAPE FAILED: timed out".postln; 1.exit });   // local
+fork { try {
+	var s, tape, dir, src, half, events = List.new, a, b, c, d, x, y, cap, capBuf, first;
+	var grab = { |buf| var data; buf.loadToFloatArray(action: { |arr| data = arr }); data };   // inline, in a routine
+	var track = { |i| grab.(tape.bufs[i - 1]) };
+	var peak = { |arr, from = 0, to| arr.copyRange(from, to ? (arr.size - 1)).abs.maxItem };
+	var settle = { 0.1.wait; s.sync; while { events.reverse.detect({ |e| e[0] == \busy }) == [\busy, 1] } { 0.02.wait }; 0.05.wait };
+	var last = { |name| events.reverse.detect { |e| e[0] == name } };
+	// largest difference of y from gain * x, away from the take's edges
+	var differs = { |x, y, gain, from, to| (from..to).collect { |i| (y[i] - (x[i] * gain)).abs }.maxItem };
+	var maxStep = { |arr| var m = 0; (1..arr.size - 1).do { |i| m = max(m, (arr[i] - arr[i - 1]).abs) }; m };
+
+	Server.default.bootSync;   // local
+	FxRack.ensure;
+	while { FxRack.ready.not } { 0.1.wait };
+	s = FxRack.server;
+	FxTape.addDefs(s);
+	SynthDef(\tapeSrc, { |out, gate = 1, amp = 0.2, freq = 220|
+		Out.ar(out, SinOsc.ar([freq, freq * 1.5], 0, amp) * EnvGen.kr(Env.asr(0.02, 1, 0.02, \sine), gate, doneAction: 2));
+	}).send(s);
+	// stands in for an effect in the rack
+	SynthDef(\tapeHalf, { ReplaceOut.ar(0, In.ar(0, 2) * 0.5) }).send(s);
+	SynthDef(\tapeCap, { |buf| RecordBuf.ar(In.ar(0, 2), buf, loop: 0, doneAction: 2) }).send(s);
+	s.sync;
+
+	dir = Platform.defaultTempDir +/+ "fx tape's test";
+	("rm -rf" + dir.shellQuote).systemCmd;
+	File.mkdir(dir);
+	tape = FxTape(s);
+	tape.onEvent = { |...e| events.add(e) };
+	tape.open(dir, 2);
+	settle.();
+	check.("a blank tape opens", tape.isOpen and: { tape.frames == 96000 } and: { peak.(track.(1)) == 0 });
+
+	tape.record;
+	check.("with no track armed it does not record", tape.recording.not and: { last.(\note).notNil });
+
+	// a single track takes the mean of both sides, a pair the sides
+	src = Synth(\tapeSrc, [], FxRack.group, \addBefore);
+	0.1.wait;
+	tape.arm([1]);
+	tape.record;
+	check.("record starts the tape", tape.playing and: { tape.recording });
+	0.6.wait;
+	tape.punchOut;
+	0.3.wait;
+	check.("a punch-out leaves it playing", tape.playing and: { tape.recording.not });
+	settle.();
+	tape.stop;
+	a = track.(1);
+	x = a.size - 1 - a.reverse.detectIndex { |v| v != 0 };
+	check.("a take is on its track only (peak %, % s)".format(peak.(a).round(0.01), (x / 48000).round(0.01)),
+		(peak.(a) > 0.15) and: { (x - 28800).abs < 6000 } and: { peak.(track.(2)) == 0 });
+	check.("with smooth edges", maxStep.(a) < 0.02);
+	check.("and in a file of its own, with none left over", File.exists(dir +/+ "1.wav") and: { File.exists(dir +/+ "1.new.wav").not }
+		and: { File.exists(dir +/+ "2.wav").not });
+	x = SoundFile.openRead(dir +/+ "1.wav");
+	check.("a mono file of the tape's length", x.numChannels == 1 and: { x.numFrames == 96000 });
+	x.close;
+
+	tape.play(0);
+	tape.arm([1, 2]);
+	tape.record;
+	1.wait;
+	tape.stop;
+	settle.();
+	a = track.(1); b = track.(2);
+	check.("a pair records in stereo", (peak.(a) - 0.2).abs < 0.01 and: { (peak.(b) - 0.2).abs < 0.01 }
+		and: { differs.(a, b, 1, 10000, 20000) > 0.1 });
+	src.set(\gate, 0);
+	0.1.wait;
+
+	// print track 1 onto itself through the rack
+	half = Synth(\tapeHalf, [], FxRack.insertGroup);
+	tape.setTrack(1, \return, 1);
+	tape.setTrack(2, \return, 0);
+	tape.arm([1]);
+	tape.play(0);
+	0.1.wait;
+	tape.record;
+	0.5.wait;
+	tape.punchOut;
+	settle.();
+	tape.stop;
+	c = track.(1);
+	x = differs.(a, c, 0.5, 10000, 24000);
+	check.("printing a track onto itself applies the rack and keeps its place (error %)".format(x.round(1e-7)), x < 1e-5);
+	check.("outside the take nothing changed", differs.(a, c, 1, 0, 3000) == 0 and: { differs.(a, c, 1, 40000, 95999) == 0 });
+	check.("nor on the other track", differs.(b, track.(2), 1, 0, 95999) == 0);
+
+	tape.undo;
+	settle.();
+	check.("undo brings the track back", differs.(a, track.(1), 1, 0, 95999) == 0);
+	tape.undo;
+	settle.();
+	check.("and a second undo the take", differs.(c, track.(1), 1, 0, 95999) == 0);
+	tape.undo;
+	settle.();
+
+	// 1 + 2 through the rack to 3 + 4
+	tape.setTrack(2, \return, 1);
+	tape.setTrack(1, \pan, -1);
+	tape.setTrack(2, \pan, 1);
+	tape.arm([3, 4]);
+	tape.play(0);
+	0.1.wait;
+	tape.record;
+	0.5.wait;
+	tape.stop;
+	settle.();
+	x = differs.(a, track.(3), 0.5, 10000, 24000);
+	y = differs.(b, track.(4), 0.5, 10000, 24000);
+	check.("1 + 2 through the rack to 3 + 4 keeps the sides apart (errors %, %)".format(x.round(1e-7), y.round(1e-7)), max(x, y) < 1e-5);
+	tape.undo;
+	settle.();
+	check.("undoing the first take of a track leaves it blank", peak.(track.(3)) == 0 and: { File.exists(dir +/+ "3.wav").not });
+	half.free;
+
+	// a direct track is heard but not recorded
+	[1, 2].do { |t| tape.setTrack(t, \return, 2) };
+	capBuf = Buffer.alloc(s, 48000, 2);
+	s.sync;
+	tape.arm([3]);
+	tape.play(0);
+	cap = Synth(\tapeCap, [\buf, capBuf], FxRack.group, \addAfter);
+	0.1.wait;
+	tape.record;
+	0.2.wait;
+	tape.play(0.5);   // a jump: ends the take
+	check.("a jump ends the take", tape.recording.not and: { tape.playing });
+	0.3.wait;
+	tape.stop;
+	0.6.wait;
+	settle.();
+	d = grab.(capBuf).clump(2).flop[0];
+	check.("a direct track is heard (peak %) but not recorded (peak %)".format(peak.(d).round(0.01), peak.(track.(3)).round(1e-6)),
+		(peak.(d) - 0.2).abs < 0.02 and: { peak.(track.(3)) < 1e-6 });
+	check.("play, jump and stop do not click (step %)".format(maxStep.(d).round(0.001)), maxStep.(d) < 0.02);
+	capBuf.free;
+
+	// adding keeps what was there
+	src = Synth(\tapeSrc, [\amp, 0.1, \freq, 330], FxRack.group, \addBefore);
+	0.1.wait;
+	tape.arm([1, 2]);
+	tape.add = 1;
+	tape.play(0);
+	0.1.wait;
+	tape.record;
+	0.5.wait;
+	tape.stop;
+	settle.();
+	c = track.(1);
+	check.("add keeps the old sound under the new (peak %)".format(peak.(c, 10000, 24000).round(0.01)),
+		(peak.(c, 10000, 24000) - 0.3).abs < 0.03);
+	tape.undo;
+	settle.();
+	tape.add = 0;
+
+	tape.setLoop(1, 0.5, 0.8);
+	tape.play(0);
+	0.75.wait;
+	check.("a loop holds the position inside it (at %)".format((tape.position / 48000).round(0.01)),
+		tape.playing and: { tape.position >= 24000 } and: { tape.position < 38400 });
+	tape.setLoop(0, 0, 2);
+	tape.play(1.8);
+	0.4.wait;
+	check.("without a loop it stops at the end and goes back", tape.playing.not and: { tape.position == 0 } and: { last.(\playing) == [\playing, 0] });
+
+	// recording up to the end, then a script that ends during a take
+	tape.arm([4]);
+	tape.play(1.6);
+	tape.record;
+	0.6.wait;
+	settle.();
+	check.("the end of the tape ends the take", tape.recording.not and: { peak.(track.(4)) > 0.09 });
+	tape.arm([3]);
+	tape.play(0);
+	tape.record;
+	0.4.wait;
+	first = track.(1);
+	tape.free;
+	tape = FxTape(s);
+	tape.onEvent = { |...e| events.add(e) };
+	tape.open(dir, 2);
+	1.wait;
+	settle.();
+	check.("a take running when the tape is freed is saved, and the next one loads it (peak %)".format(peak.(track.(3)).round(0.01)),
+		(peak.(track.(3)) > 0.09) and: { differs.(first, track.(1), 1, 0, 95999) == 0 });
+	src.set(\gate, 0);
+	tape.free;
+	0.5.wait;
+	x = events.select { |e| e[0] == \note }.size;
+	check.("nothing complained along the way", x == 1);
+	("rm -rf" + dir.shellQuote).systemCmd;
+
+	if(failures.isEmpty) { "TAPE PASS".postln } { ("TAPE FAILED: " ++ failures.size).postln };
+	s.quit;   // local
+	0.5.wait;   // local
+	(if(failures.isEmpty) { 0 } { 1 }).exit;   // local
+} { |err| err.reportError;
+	"TAPE FAILED: error".postln;
+	1.exit   // local
+} };
+)

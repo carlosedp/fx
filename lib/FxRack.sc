@@ -193,6 +193,7 @@ FxSend {
 FxRack {
 	classvar <server, <ready = false, building = false;
 	classvar <group, <preTaps, <preSends, <insertGroup, <postTaps, <postSends;
+	classvar <postGroup;   // runs after the whole rack: FxTape records here
 	classvar <mainBus, <insert, <sends;
 	classvar <>inBuses;   // two mono bus indices carrying the audio inputs
 	classvar <inputSynth, <inputLevel = 0, <inputMono = 0;
@@ -355,6 +356,7 @@ FxRack {
 			insertGroup = Group.new(group, \addToTail);
 			postTaps = Group.new(group, \addToTail);
 			postSends = Group.new(group, \addToTail);
+			postGroup = Group.new(group, \addToTail);
 			insert = FxChain.new(\insert, mainBus, insertGroup, false);
 			sendNames.do { |n|
 				if(sends[n].isNil) { sends[n] = FxSend.new(n) };
@@ -534,7 +536,7 @@ FxRack {
 						keySynth, \addBefore);
 					meterOut = Synth.new(\fxMeterOut, [
 						\main, mainBus, \a, sends[\a].bus, \b, sends[\b].bus, \in, meterBus
-					], group, \addToTail);
+					], postGroup, \addBefore);
 				});
 			};
 		} {

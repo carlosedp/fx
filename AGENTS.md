@@ -94,7 +94,24 @@ motion.
     instance of the rack page (`Page.new`), and the meters are a shared
     module (`lib/meter.lua`).
 
+11. The tape, stage 1 (branch `tape-machine`; `lib/FxTape.sc`,
+    `lib/host/tape.lua`, TAPE page): four tracks, direct and rack returns,
+    replace and add, undo, tapes on disk. See "The tape" in the design. The
+    tape test passes locally and on a Pi 3B, and the script was driven there
+    over the REPL (3 min tape: 130 MB, saved in 0.5 s, CPU +1 point, no
+    xruns). Not yet used by hand or judged by ear.
+
 ## Next
+
+The tape's next stages, agreed with the user: 2. a better TAPE page and tape
+management; 3. machines (studio, vintage, cassette) with a wear amount and a
+calibration page, one DSP with different settings, saturation and bandwidth
+printed on record, wow, flutter, hiss and dropouts on playback; 4. minidisc
+and the artwork. The user's sketches resemble the OP-1 field's tape screens:
+draw our own. A wow delay on playback has a mean delay, which must be read
+ahead or printing in place shifts. A prototype of colour on both sides cost
+about 5 points of CPU on a Pi 3B.
+
 
 What is left is hardware. Check the items above on a device (`test/run.lua`
 uses `page.select(label)`; on the device it is
@@ -104,9 +121,6 @@ exists outside the click test; one is needed to hear them.
 
 Smaller open items:
 
-- The click test's "a source placed after the rack is missed" check is flaky:
-  it sometimes reads 0.01 where it expects silence (2 of 5 runs on
-  2026-12-19, with no SC change). Run it again before suspecting a change.
 - A `clock.resume` "thread expected" error was seen once on a script load,
   and again on 2026-12-19 (once in a session, three times as norns-main was
   stopped for a restart). Cause not looked into. Leave core unpatched.
@@ -137,17 +151,17 @@ Smaller open items:
 
 ```
 lua5.3 test/run.lua [path/to/norns/lua]   # Lua core against the real paramset
-test/run_sc.sh                            # audio click test, local scsynth
+test/run_sc.sh [click_test|tape_test]     # audio tests, local scsynth; both by default
 ```
 
 Both must pass before committing. `run.lua` defaults to `~/git/norns/lua`.
 It needs Lua 5.3 exactly: norns' `util` calls `math.pow`, which 5.4 and 5.5
 no longer have (`make generic` of the 5.3.6 source works where no package
 exists). `run_sc.sh` needs sclang, scsynth and JACK (pipewire-jack works); it
-does not connect to the speakers. Without `pw-jack`, `jackd -d dummy` and
-`Server.program = "exec scsynth"` in a copy of the test run it. Under WSL
-with SC 3.13 the defs using `CheckBadValues` do not load, so most checks
-fail there.
+does not connect to the speakers. Without
+`pw-jack` it uses plain scsynth, for which `jackd -r -d dummy` is enough, also
+under WSL. WSL drops loopback UDP packets above about 1470 bytes, so the
+runner sends defs through files; anything else large sent to scsynth is lost.
 
 ### On the device
 
@@ -173,6 +187,8 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
   `~t = { Out.ar(0, SinOsc.ar(330, 0, 0.1) ! 2) }.play(target: Crone.context.xg);`
   then `~t.free;`.
 - For multi-line code, copy a file to `/tmp` and `dofile` / `.load` it.
+- The tape test can run there too: drop its lines marked `local`
+  (`grep -v '// local'`), mute with `audio.level_dac(0)`, load it.
 - The click test can run inside the device's sclang: take
   `test/click_test.scd`, remove the server boot/quit/exit lines, and load it.
   It plays a test tone on the outputs; free `testSrc` and any `testHard`
@@ -284,6 +300,10 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
 - **Driving the fx script over the REPL: `enc(1, d)` moves one page per
   call**, whatever `d` is, and K3 on RACK toggles bypass. Check the page
   before sending keys, and do not send input while the user is playing.
+- **A slow sclang routine shortens its next waits.** Comparing long arrays on
+  a Pi takes seconds, and the routine then catches up. `server.sync` first.
+- **Engine commands for the tape go through `FxRack.do`**: the engine can be
+  up before the rack is.
 - **xruns at restart and script load are normal on some devices.** Judge a
   change by the per-minute count in `journalctl -u norns-jack` while idle and
   while exercising the rack.

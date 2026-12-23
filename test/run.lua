@@ -1041,7 +1041,8 @@ for _ = 1, 3 do
   drew = drew and pcall(redraw)
   enc(1, 1)
 end
-check("its three pages draw", drew)
+drew = drew and pcall(redraw)
+check("its four pages draw", drew)
 
 -- MIX
 for _ = 1, 3 do enc(1, -1) end
@@ -1224,6 +1225,107 @@ stop_script()
 host_start()
 check("with keep rack off the console comes from its PSET, not the saved scene",
   near(params:get("fx_input_level"), 0.2) and kept ~= nil and core.rack.insert[1] == kept)
+host_stop()
+
+-- TAPE
+local Tape = require 'fx/lib/host/tape'
+local tapes = _path.audio .. "fx/tapes/"
+local function from_sc(event, ...) osc.event("/fx/tape/" .. event, { ... }) end
+local picked, offered
+package.preload['listselect'] = function()
+  return { enter = function(entries, callback) offered = entries callback(picked) end }
+end
+host_start()
+for _ = 1, 3 do enc(1, 1) end
+key(2, 1) key(3, 1)
+check("with no tape K2 does not play, and K3 offers a new one", not engine_called("tape_play")
+  and offered[1] == "+ new tape" and pcall(redraw))
+params:set("fxh_tape_rec", 1)
+check("nor does the record param, which goes back off", not engine_called("tape_rec") and params:get("fxh_tape_rec") == 0)
+params:set("fxh_tape_length", 1)
+typed, picked = "../one/", "+ new tape"
+key(3, 1)
+check("a new tape gets a directory of its own, its name made safe", Tape.name == "one"
+  and util.file_exists(tapes .. "one/tape.lua") and engine_called("tape_open", tapes .. "one/") and Tape.length == 60)
+key(2, 1)
+check("it does not play before SC has loaded it", not engine_called("tape_play"))
+from_sc("ready", 1, tapes .. "other/")
+check("nor when another tape is ready", not Tape.ready)
+from_sc("ready", 1, tapes .. "one/")
+check("once ready its loop is sent", Tape.ready and engine_called("tape_loop", 0))
+key(2, 1)
+from_sc("playing", 1)
+from_sc("pos", 12.5, 0.5, 0, 0, 0)
+check("K2 plays it, and SC reports the position", engine_called("tape_play", 0) and Tape.playing
+  and Tape.at == 12.5 and Tape.level[1] == 0.5 and params:get("fxh_tape_play") == 1)
+Tape.view.select("target")
+enc(3, 5)
+check("E3 chooses the tracks to record", params:string("fxh_tape_target") == "3+4" and engine_called("tape_arm", 3))
+key(3, 1)
+check("K3 records, a pair panned as recorded", engine_called("tape_rec", 1)
+  and params:get("fxh_tape_pan_3") == -1 and params:get("fxh_tape_pan_4") == 1)
+from_sc("recording", 1)
+engine_calls = {}
+Tape.view.select("position")
+enc(3, 1)
+check("a take is not cut by turning the position", Tape.at == 12.5 and pcall(redraw))
+key(3, 1)
+check("K3 again ends the take", engine_called("tape_rec", 0))
+from_sc("recording", 0)
+key(1, 1) key(3, 1)
+check("nothing to undo until SC has saved a take", not engine_called("tape_undo"))
+from_sc("undo", 1)
+key(3, 1)
+check("K1 + K3 undoes it", engine_called("tape_undo"))
+key(1, 0)
+Tape.view.select("return 2")
+enc(3, -1)
+check("each track plays direct or through the rack", params:string("fxh_tape_return_2") == "rack"
+  and engine_called("tape_track", 2))
+from_sc("playing", 0)
+check("the play param follows SC when the tape stops", params:get("fxh_tape_play") == 0)
+
+typed = "two"
+Tape.view.select("tape")
+key(3, 1)
+from_sc("ready", 1, tapes .. "two/")
+check("another tape starts with a mix of its own", Tape.name == "two" and params:string("fxh_tape_return_2") == "direct")
+typed = "two"
+key(3, 1)
+check("a name in use is refused", Tape.name == "two" and Tape.note == "two exists")
+picked = "one"
+key(3, 1)
+check("and each tape brings its mix back", Tape.name == "one" and params:string("fxh_tape_return_2") == "rack"
+  and params:get("fxh_tape_pan_4") == 1)
+from_sc("ready", 1, tapes .. "one/")
+host_stop()
+check("the tape is not in the way of osc.event at the end", osc.event == nil)
+host_start()
+check("the next start loads the last tape", Tape.name == "one" and engine_called("tape_open", tapes .. "one/"))
+from_sc("ready", 1, tapes .. "one/")
+os.execute("touch " .. tapes .. "one/1.wav " .. tapes .. "one/1.prev.wav " .. tapes .. "one/notes.txt")
+picked = "keep one"
+Tape.ask_delete()
+check("deleting asks first", Tape.name == "one" and offered[2] == "delete one")
+picked = "delete one"
+Tape.ask_delete()
+check("and waits for SC to close the tape", engine_called("tape_close") and util.file_exists(tapes .. "one/1.wav"))
+from_sc("ready", 0, tapes .. "one/")
+check("then removes the tape and nothing else", not util.file_exists(tapes .. "one/1.wav")
+  and not util.file_exists(tapes .. "one/1.prev.wav") and util.file_exists(tapes .. "one/notes.txt")
+  and Tape.list()[1] == "two" and #Tape.list() == 1)
+-- too long for the memory there is
+local real_open = io.open
+io.open = function(path, ...)
+  if path == "/proc/meminfo" then
+    return { read = function() return "MemAvailable:   150000 kB" end, close = function() end }
+  end
+  return real_open(path, ...)
+end
+check("a tape that does not fit in memory is refused", not Tape.create("big", 349)
+  and Tape.note == "not enough memory" and not util.file_exists(tapes .. "big"))
+check("a short one is not", Tape.create("small", 60))
+io.open = real_open
 host_stop()
 
 core.enabled = false

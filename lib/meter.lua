@@ -14,6 +14,7 @@ local Meter = {
   cpu = { 0, 0 },         -- SuperCollider's average and peak CPU, percent
 }
 
+local handlers = {}    -- other OSC paths a host view wants, path -> function(args)
 local subscribers = {} -- function -> true, each called after a reading
 local previous         -- the script's osc.event, if it has one
 
@@ -22,10 +23,16 @@ local function on_osc(path, args, from)
     for i = 1, 4 do Meter.level[i] = tonumber(args[i]) or 0 end
     Meter.cpu[1], Meter.cpu[2] = tonumber(args[5]) or 0, tonumber(args[6]) or 0
     for fn in pairs(subscribers) do fn() end
+  elseif handlers[path] then
+    handlers[path](args)
   elseif previous then
     previous(path, args, from)
   end
 end
+
+--- Pass messages on `path` to fn(args) while the meters have a subscriber;
+-- nil takes it away. For the fx host script, whose tape reports from SC.
+function Meter.handle(path, fn) handlers[path] = fn end
 
 --- Make sure the handler is in osc.event: a script may have put its own
 -- there since. Cheap; views call it on every input.

@@ -31,6 +31,7 @@ Forum thread: <https://llllllll.co/t/fx-mod/62726>
     - [MIX](#mix)
     - [RACK](#rack)
     - [FILE](#file)
+    - [TAPE](#tape)
     - [Good to know](#good-to-know)
   - [The params menu](#the-params-menu)
   - [Inserts](#inserts)
@@ -188,7 +189,7 @@ there for exactly that case.
 Load **fx** from SELECT. It is installed with the mod and needs the mod turned
 on; without it, the screen says so. It processes what is patched into the
 norns inputs, or a sound file, with no other script. **E1** switches between
-three pages.
+four pages.
 
 ### MIX
 
@@ -240,6 +241,41 @@ The top right shows `loop` or `once`. For K1 + K2, hold K1 for a moment
 first, as on the RACK page: the hint at the bottom changes to `K2 loop off`
 (or `on`) when K2 is ready to switch it. Loop is also in the params menu
 (PARAMETERS > EDIT > file player).
+
+### TAPE
+
+A four-track recorder wrapped around the rack: it records what leaves the
+rack, and its tracks can go back in.
+
+| control | does |
+| ------- | ---- |
+| E2 | move between fields: tape, position, record target, mode, loop, then each track's return, level and pan |
+| E3 | change the selected field |
+| K2 | play / stop |
+| K3 | record on / off; with the tape's name selected, choose, make or delete a tape |
+| K1 + K2 | back to the start |
+| K1 + K3 | undo the last take; again to redo it |
+
+**First take.** Select the tape's name with E2, press K3 and choose `+ new
+tape`. Move to `rec >`, pick a track or a pair with E3, and press K3: the tape
+starts and records until the next K3. K2 stops it.
+
+**Overdub.** Leave the recorded tracks on `direct`: you hear them, but only
+the new sound is recorded.
+
+**Print effects onto a track.** Set the track to `rack`, load the effects, and
+record to that same track. The sound keeps its place on the tape. K1 + K3
+brings the dry track back.
+
+**Bounce 1+2 to 3+4.** Set tracks 1 and 2 to `rack`, 3 and 4 to `direct`,
+and record to `3+4`. Turn `in` and `file` down on MIX first, or they will be
+on it too.
+
+A single track records in mono, a pair in stereo. `replace` overwrites,
+`add` records on top; a track playing through the rack is always replaced.
+Moving the position is blocked while recording. Tapes of 1, 3 or 5:49 minutes
+are held in memory and saved after each take to `dust/audio/fx/tapes`.
+Loop start and end, and params to map to MIDI, are in PARAMETERS > EDIT > tape.
 
 ### Good to know
 

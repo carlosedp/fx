@@ -29,7 +29,7 @@ var peak = { |data, from, to|
 
 "SC_JACK_DEFAULT_INPUTS".setenv("");
 "SC_JACK_DEFAULT_OUTPUTS".setenv("");
-Server.program = "exec pw-jack scsynth";
+if("which pw-jack > /dev/null".systemCmd == 0) { Server.program = "exec pw-jack scsynth" } { Server.program = "exec scsynth" };
 Server.default.options.sampleRate = 48000;
 
 FxUnit.register(\drive, { |in, drive = 4| (in * drive).tanh });
@@ -257,7 +257,7 @@ fork { try {
 	0.3.wait;
 	FxRack.setMeter(true);
 	src = Synth(\testSrc, [\out, 0], s.defaultGroup, \addToTail);
-	0.5.wait;
+	1.5.wait;   // the meter lets go of the previous source slowly
 	meterDry = lastMeter;
 	FxRack.toTail;
 	0.5.wait;

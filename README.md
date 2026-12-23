@@ -230,7 +230,7 @@ script: load the **fx** script below for those.
 The mod also installs a script, **fx** in SELECT, that makes the rack a
 mixing console of its own: for processing what is patched into the norns
 inputs, or a sound file, with no other script. It needs the mod enabled.
-E1 switches between three pages.
+E1 switches between four pages.
 
 **MIX** has a strip for each level the rack has, with the rack's meters:
 
@@ -262,6 +262,32 @@ params menu. The file streams from disk,
 so it can be any length.
 
 ![FILE: a file playing, with its position and level](docs/img/fx-file.png)
+
+**TAPE** is a four-track recorder around the rack. It records what leaves the
+rack, and each of its tracks plays back **direct** (heard, but not recorded
+again), through the **rack** like any other source, or not at all (**off**).
+
+| control | does |
+| ------- | ---- |
+| E2 | move between fields: tape, position, record target, mode, loop, then each track's return, level and pan |
+| E3 | change the selected field |
+| K2 | play / stop |
+| K3 | record on / off; with the tape's name selected, choose, make or delete a tape |
+| K1 + K2 | back to the start |
+| K1 + K3 | undo the last take; again to redo it |
+
+- Recording to 1, 2, 3 or 4 is mono, the mean of both sides; 1+2 and 3+4
+  record in stereo and pan the pair left and right.
+- To print effects onto a track, set it to `rack` and record to that same
+  track. To bounce, set 1 and 2 to `rack` and record to 3+4. Turn `in` and
+  `file` down on MIX if they should not be on it.
+- Mode `replace` overwrites; `add` records on top of what is there. A track
+  that plays through the rack is always replaced.
+- Tapes are 1, 3 or 5:49 minutes long (`new tape length` in the params menu)
+  and are held in memory: about 45, 130 and 270 MB. One that does not fit is
+  refused.
+- Takes are saved when they end, to `dust/audio/fx/tapes/<name>/` as WAV files.
+- Loop start and end are in PARAMETERS > EDIT > tape, as is all of the above.
 
 Notes:
 
