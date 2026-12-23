@@ -263,7 +263,9 @@ rack, and its tracks can go back in.
 The bars between the reels show the level a take would get, also while the
 tape is stopped: one for a single track, two for a pair, with the peak held.
 Under them the tape runs past the erase, record and play heads, each lit while
-it works. Beside the reels is what K2 and K3 do at the moment. 
+it works. The icon left of the reels is K2, the one on the right K3: play and
+record, lit while they are on, loop and undo while K1 is held, or the tape
+menu. The lit squares are the tracks a take goes to. 
 
 **First take.** Press K3 for the tape menu and choose `new tape...`. Pick a
 track or a pair with E3 and press K3: the tape starts and records until the

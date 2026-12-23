@@ -456,8 +456,8 @@ norns, so the mod could offer it later.
 - **Input level**: the direct synth, which always runs, also meters the main
   bus just before the direct tracks join: exactly what a take would hold.
 - **K3 is record, except on the tape's name**, where it opens the menu. The
-  cursor leaves the name whenever the menu closes, and the page always says
-  what K2 and K3 do: a K3 that opened the menu again was taken for a take
+  cursor leaves the name whenever the menu closes, and an icon on each side of
+  the reels always shows what K2 and K3 do: a K3 that opened the menu again was taken for a take
   that recorded nothing.
 - **Erase and rename** go through SC's job queue, as the files are SC's.
   Erase counts as a take, so undo covers it.

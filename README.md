@@ -282,7 +282,9 @@ again), through the **rack** like any other source, or not at all (**off**).
 The bars between the reels show the level a take would get, also while the
 tape is stopped: one for a single track, two for a pair, with the peak held.
 Under them the tape runs past the erase, record and play heads, each lit while
-it works. Beside the reels is what K2 and K3 do at the moment. The four
+it works. The icon left of the reels is K2, the one on the right K3: play and
+record, lit while they are on, loop and undo while K1 is held, or the tape
+menu. The lit squares are the tracks a take goes to. The four
 lanes show where each track holds a recording. The menu loads, makes,
 renames and deletes tapes, erases the chosen track, sets the record mode, and
 puts a loop point where the tape is.

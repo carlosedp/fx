@@ -162,8 +162,8 @@ function Deck.enc(n, d)
   end
 end
 
-local REEL, HUB = 9, 3
-local REEL_Y, LEFT, RIGHT = 28, 46, 82
+local REEL, HUB = 12, 4
+local REEL_Y, LEFT, RIGHT = 23, 46, 82
 local PATH_Y = 42 -- where the tape runs past the heads, under the rollers
 local LANE_X, LANE_Y = 7, 48 -- the first lane; one every 4 pixels
 local LANE_W = 128 - LANE_X
@@ -246,7 +246,7 @@ local function draw_path(played)
 end
 
 -- the input level: a bar for one track, two for a pair, with the peak held
-local VU_TOP, VU_BOTTOM, VU_FLOOR = 19, 35, -48
+local VU_TOP, VU_BOTTOM, VU_FLOOR = 12, 35, -48
 local peaks = {} -- bar -> { height, time }
 
 local function draw_vu(x, amps)
@@ -276,12 +276,46 @@ local function draw_vu(x, amps)
   end
 end
 
--- what the keys do now, at the side each one is on
-local function key_labels()
-  if not Tape.name then return "K2 tapes", "K3 tapes" end
-  if alt() then return "K2 loop", "K3 undo" end
-  return Tape.playing and "K2 stop" or "K2 play",
-    on_tape and "K3 menu" or Tape.recording and "K3 end" or "K3 rec"
+-- What K2 and K3 do, at the left and the right of the reels. Play and record
+-- are lit while they are on.
+local ICONS = {
+  play = { "##.....", "####...", "######.", "#######", "######.", "####...", "##....." },
+  record = { "..###..", ".#####.", "#######", "#######", "#######", ".#####.", "..###.." },
+  menu = { "#######", ".......", ".......", "#######", ".......", ".......", "#######" },
+  loop = { "....#..", ".#####.", "#...#..", "#.....#", "..#...#", ".#####.", "..#...." },
+  undo = { "..#....", ".#.....", "######.", ".#....#", "..#...#", "......#", "..####." },
+}
+
+local function draw_icon(name, x, level)
+  screen.level(level)
+  for row, dots in ipairs(ICONS[name]) do
+    for from, run in dots:gmatch("()(#+)") do screen.rect(x + from - 1, 25 + row, #run, 1) end
+  end
+  screen.fill()
+end
+
+local function draw_keys()
+  local k2, k3 = "play", "record"
+  if alt() then k2, k3 = "loop", "undo" elseif on_tape then k3 = "menu" end
+  if not Tape.name then k2, k3 = "menu", "menu" end
+  local lit = k2 == "play" and Tape.playing or k2 == "loop" and params:get("fxh_tape_loop") == 2
+  draw_icon(k2, 13, lit and 15 or 5)
+  lit = k3 == "record" and Tape.recording or k3 == "menu" or k3 == "undo" and Tape.can_undo
+  draw_icon(k3, 108, lit and 15 or 5)
+end
+
+-- a line over the title, for what needs its whole width
+local function draw_banner(left, right)
+  screen.level(0)
+  screen.rect(0, 0, 128, 10)
+  screen.fill()
+  screen.level(15)
+  screen.move(0, 7)
+  screen.text(left)
+  if right then
+    screen.move(127, 7)
+    screen.text_right(right)
+  end
 end
 
 local function lane_x(seconds)
@@ -309,26 +343,26 @@ function Deck.redraw()
   screen.text_right(clock_text(Tape.at))
   if menu then draw_menu() return end
 
-  -- the tape's name; what the loop does while K1 is held
-  screen.move(0, 17)
   if Tape.note then
-    screen.level(15)
-    screen.text(Tape.note)
+    draw_banner(Tape.note)
   elseif alt() and Tape.name then
-    screen.level(15)
-    screen.text("loop " .. params:string("fxh_tape_loop"))
-    screen.move(127, 17)
-    screen.text_right(clock_text(params:get("fxh_tape_loop_start")) .. " > " .. clock_text(params:get("fxh_tape_loop_end")))
-  else
-    screen.level((on_tape or not Tape.name) and 15 or 5)
-    screen.text(Tape.name and string.sub(Tape.name, 1, 20) or "no tape")
-    screen.move(127, 17)
-    local state = Tape.recording and "REC" or Tape.busy and "saving"
-      or Tape.name and not Tape.ready and "loading" or Tape.playing and "play"
-    if state then
-      screen.level(Tape.recording and 15 or 5)
-      screen.text_right(state)
-    end
+    draw_banner("loop " .. params:string("fxh_tape_loop"),
+      clock_text(params:get("fxh_tape_loop_start")) .. " > " .. clock_text(params:get("fxh_tape_loop_end")))
+  elseif on_tape then
+    draw_banner(Tape.name, "K3 tape menu")
+  end
+  -- beside the reels: the name, cut short, and what is out of the ordinary
+  if not on_tape then -- the banner has it whole
+    screen.level(Tape.name and 5 or 15)
+    screen.move(0, 18)
+    screen.text(Tape.name and string.sub(Tape.name, 1, 7) or "no tape")
+  end
+  local state = Tape.busy and "saving" or Tape.name and not Tape.ready and "loading"
+    or params:get("fxh_tape_mode") == 2 and "add"
+  if state then
+    screen.level(5)
+    screen.move(127, 18)
+    screen.text_right(state)
   end
 
   local target = Tape.target()
@@ -338,19 +372,7 @@ function Deck.redraw()
   draw_reel(RIGHT, REEL_Y, played, angle)
   draw_path(played)
   draw_vu(64, #target == 1 and { Tape.input[3] } or { Tape.input[1], Tape.input[2] })
-  local k2, k3 = key_labels()
-  screen.level(8)
-  screen.move(0, 26)
-  screen.text(k2)
-  screen.level((Tape.recording or on_tape) and 15 or 8)
-  screen.move(127, 26)
-  screen.text_right(k3)
-  screen.level(on_tape and 5 or 15)
-  screen.move(0, 35)
-  screen.text("> " .. params:string("fxh_tape_target"))
-  screen.level(5)
-  screen.move(127, 35)
-  screen.text_right(params:string("fxh_tape_mode"))
+  draw_keys()
 
   for i = 1, TRACKS do
     local y = LANE_Y + (i - 1) * 4
