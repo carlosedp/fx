@@ -168,10 +168,12 @@ local PATH_Y = 42 -- where the tape runs past the heads, under the rollers
 local LANE_X, LANE_Y = 7, 48 -- the first lane; one every 4 pixels
 local LANE_W = 128 - LANE_X
 
--- the radius of the tape on a reel that holds this much of it, 0..1
+-- The radius of the tape on a reel that holds this much of it, 0..1. Never
+-- down to the hub: the tape leaves both reels at one angle (see draw_side),
+-- and would hang in the air beside an empty one.
 local function pack(fill)
-  local full = REEL - 1
-  return math.sqrt(HUB * HUB + (full * full - HUB * HUB) * fill)
+  local empty, full = 7, REEL - 1
+  return math.sqrt(empty * empty + (full * full - empty * empty) * fill)
 end
 
 local function draw_reel(x, y, fill, angle)
@@ -194,10 +196,12 @@ local function draw_reel(x, y, fill, angle)
 end
 
 -- One side of the tape's way: it leaves the outer edge of what is wound on
--- the reel, at a tangent, and slants in to a roller under the reel's middle.
+-- the reel and slants in to a roller under the reel's middle. The angle is
+-- that of a half full reel, whatever is on it, so both sides look the same.
 -- Set pixel by pixel, for the left side and mirrored for the right one: lines
 -- are rounded differently on the two sides.
-local function draw_side(radius, mirrored)
+local function draw_side(mirrored)
+  local radius = 9
   local function dot(x, y, w, h)
     screen.rect(mirrored and 128 - x - w or x, y, w, h)
   end
@@ -219,9 +223,9 @@ end
 
 -- The tape from reel to reel and the heads it passes: erase, record, play. A
 -- head is lit while it works.
-local function draw_path(played)
-  draw_side(pack(1 - played), false)
-  draw_side(pack(played), true)
+local function draw_path()
+  draw_side(false)
+  draw_side(true)
   screen.level(12)
   screen.rect(LEFT - 1, PATH_Y, RIGHT - LEFT + 2, 1)
   screen.fill()
@@ -370,7 +374,7 @@ function Deck.redraw()
   local angle = -(Tape.at * 2.4) % (2 * math.pi)
   draw_reel(LEFT, REEL_Y, 1 - played, angle)
   draw_reel(RIGHT, REEL_Y, played, angle)
-  draw_path(played)
+  draw_path()
   draw_vu(64, #target == 1 and { Tape.input[3] } or { Tape.input[1], Tape.input[2] })
   draw_keys()
 
