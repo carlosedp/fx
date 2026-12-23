@@ -277,11 +277,12 @@ again), through the **rack** like any other source, or not at all (**off**).
 | K1 + K2 | loop on / off |
 | K1 + K3 | undo the last take; again to redo it |
 
-![TAPE: the deck while recording to tracks 1 and 2](docs/img/fx-tape.png)
+![TAPE: the deck while recording to tracks 3 and 4](docs/img/fx-tape.png)
 
 The bars between the reels show the level a take would get, also while the
 tape is stopped: one for a single track, two for a pair, with the peak held.
-Beside the reels is what K2 and K3 do at the moment. The four
+Under them the tape runs past the erase, record and play heads, each lit while
+it works. Beside the reels is what K2 and K3 do at the moment. The four
 lanes show where each track holds a recording. The menu loads, makes,
 renames and deletes tapes, erases the chosen track, sets the record mode, and
 puts a loop point where the tape is.

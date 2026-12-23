@@ -1,6 +1,6 @@
 -- The fx host script's pages for its tape (tape.lua).
 --
--- TAPE, the deck: reels, what K2 and K3 do, the level a take would get, and a
+-- TAPE, the deck: reels, tape and heads, what K2 and K3 do, the level a take would get, and a
 -- lane per track with its recorded parts, the loop and the head.
 --
 --   E2        move along the tape          K1 + E2   loop start
@@ -162,14 +162,21 @@ function Deck.enc(n, d)
   end
 end
 
-local REEL, HUB = 10, 3
-local LANE_X, LANE_Y = 7, 46 -- the first lane; one every 4 pixels
+local REEL, HUB = 9, 3
+local REEL_Y, LEFT, RIGHT = 28, 46, 82
+local PATH_Y, ROLLER_L, ROLLER_R = 41, 37, 91 -- where the tape runs past the heads
+local LANE_X, LANE_Y = 7, 48 -- the first lane; one every 4 pixels
 local LANE_W = 128 - LANE_X
 
--- fill: how much of the tape is on this reel, 0..1
+-- the radius of the tape on a reel that holds this much of it, 0..1
+local function pack(fill)
+  local full = REEL - 1
+  return math.sqrt(HUB * HUB + (full * full - HUB * HUB) * fill)
+end
+
 local function draw_reel(x, y, fill, angle)
   screen.level(2)
-  screen.circle(x, y, math.sqrt(HUB * HUB + (81 - HUB * HUB) * fill))
+  screen.circle(x, y, pack(fill))
   screen.fill()
   -- light spokes over the tape: detail inside the hub is lost at this size
   screen.level(7)
@@ -186,8 +193,44 @@ local function draw_reel(x, y, fill, angle)
   screen.fill()
 end
 
+-- The tape, from the left reel over the rollers to the right one, and the
+-- heads it passes: erase, record, play. A head is lit while it works.
+local function draw_path(played)
+  screen.level(5)
+  screen.move(LEFT - pack(1 - played), REEL_Y)
+  screen.line(ROLLER_L, PATH_Y)
+  screen.stroke()
+  screen.move(RIGHT + pack(played), REEL_Y)
+  screen.line(ROLLER_R, PATH_Y)
+  screen.stroke()
+  screen.rect(ROLLER_L, PATH_Y, ROLLER_R - ROLLER_L, 1)
+  screen.fill()
+  -- marks on the tape, so that it is seen to move
+  screen.level(1)
+  for x = ROLLER_L + 2 + math.floor(Tape.at * 20) % 6, ROLLER_R - 2, 6 do
+    screen.rect(x, PATH_Y, 1, 1)
+  end
+  screen.fill()
+  screen.level(10)
+  screen.rect(ROLLER_L - 1, PATH_Y - 1, 3, 3)
+  screen.rect(ROLLER_R - 2, PATH_Y - 1, 3, 3)
+  screen.fill()
+  local heads = {
+    Tape.recording and params:get("fxh_tape_mode") == 1,
+    Tape.recording,
+    Tape.playing,
+  }
+  for i = 1, 3 do
+    local x = 64 + (i - 2) * 9
+    screen.level(heads[i] and 15 or 4)
+    screen.rect(x - 3, PATH_Y - 4, 6, 3)
+    screen.rect(x - 1, PATH_Y - 1, 2, 1)
+    screen.fill()
+  end
+end
+
 -- the input level: a bar for one track, two for a pair, with the peak held
-local VU_TOP, VU_BOTTOM, VU_FLOOR = 21, 40, -48
+local VU_TOP, VU_BOTTOM, VU_FLOOR = 19, 35, -48
 local peaks = {} -- bar -> { height, time }
 
 local function draw_vu(x, amps)
@@ -275,21 +318,22 @@ function Deck.redraw()
   local target = Tape.target()
   local played = Tape.length > 0 and util.clamp(Tape.at / Tape.length, 0, 1) or 0
   local angle = -(Tape.at * 2.4) % (2 * math.pi)
-  draw_reel(48, 30, 1 - played, angle)
-  draw_reel(80, 30, played, angle)
+  draw_reel(LEFT, REEL_Y, 1 - played, angle)
+  draw_reel(RIGHT, REEL_Y, played, angle)
+  draw_path(played)
   draw_vu(64, #target == 1 and { Tape.input[3] } or { Tape.input[1], Tape.input[2] })
   local k2, k3 = key_labels()
   screen.level(8)
-  screen.move(0, 27)
+  screen.move(0, 26)
   screen.text(k2)
   screen.level((Tape.recording or on_tape) and 15 or 8)
-  screen.move(127, 27)
+  screen.move(127, 26)
   screen.text_right(k3)
   screen.level(on_tape and 5 or 15)
-  screen.move(0, 37)
+  screen.move(0, 35)
   screen.text("> " .. params:string("fxh_tape_target"))
   screen.level(5)
-  screen.move(127, 37)
+  screen.move(127, 35)
   screen.text_right(params:string("fxh_tape_mode"))
 
   for i = 1, TRACKS do
@@ -313,7 +357,7 @@ function Deck.redraw()
   if Tape.name then
     draw_loop()
     screen.level(15)
-    screen.rect(lane_x(Tape.at), LANE_Y - 4, 1, 21)
+    screen.rect(lane_x(Tape.at), LANE_Y - 4, 1, 20)
     screen.fill()
   end
 end
