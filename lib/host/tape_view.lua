@@ -164,7 +164,7 @@ end
 
 local REEL, HUB = 9, 3
 local REEL_Y, LEFT, RIGHT = 28, 46, 82
-local PATH_Y, ROLLER_L, ROLLER_R = 41, 37, 91 -- where the tape runs past the heads
+local PATH_Y = 42 -- where the tape runs past the heads, under the rollers
 local LANE_X, LANE_Y = 7, 48 -- the first lane; one every 4 pixels
 local LANE_W = 128 - LANE_X
 
@@ -175,11 +175,11 @@ local function pack(fill)
 end
 
 local function draw_reel(x, y, fill, angle)
-  screen.level(2)
+  screen.level(3)
   screen.circle(x, y, pack(fill))
   screen.fill()
   -- light spokes over the tape: detail inside the hub is lost at this size
-  screen.level(7)
+  screen.level(5)
   for i = 0, 2 do
     local a = angle + i * 2 * math.pi / 3
     screen.move(x, y)
@@ -188,32 +188,48 @@ local function draw_reel(x, y, fill, angle)
   end
   screen.circle(x, y, REEL)
   screen.stroke()
-  screen.level(12)
+  screen.level(8)
   screen.circle(x, y, HUB)
   screen.fill()
 end
 
--- The tape, from the left reel over the rollers to the right one, and the
--- heads it passes: erase, record, play. A head is lit while it works.
-local function draw_path(played)
-  screen.level(5)
-  screen.move(LEFT - pack(1 - played), REEL_Y)
-  screen.line(ROLLER_L, PATH_Y)
-  screen.stroke()
-  screen.move(RIGHT + pack(played), REEL_Y)
-  screen.line(ROLLER_R, PATH_Y)
-  screen.stroke()
-  screen.rect(ROLLER_L, PATH_Y, ROLLER_R - ROLLER_L, 1)
-  screen.fill()
-  -- marks on the tape, so that it is seen to move
-  screen.level(1)
-  for x = ROLLER_L + 2 + math.floor(Tape.at * 20) % 6, ROLLER_R - 2, 6 do
-    screen.rect(x, PATH_Y, 1, 1)
+-- One side of the tape's way: it leaves the outer edge of what is wound on
+-- the reel, at a tangent, and slants in to a roller under the reel's middle.
+-- Set pixel by pixel, for the left side and mirrored for the right one: lines
+-- are rounded differently on the two sides.
+local function draw_side(radius, mirrored)
+  local function dot(x, y, w, h)
+    screen.rect(mirrored and 128 - x - w or x, y, w, h)
+  end
+  local rx, ry = LEFT - 2, PATH_Y - 2 -- the roller's outer edge
+  local dx, dy = rx - LEFT, ry - REEL_Y
+  local a = math.atan(dy, dx) + math.acos(radius / math.sqrt(dx * dx + dy * dy))
+  local x, y = LEFT + math.cos(a) * radius, REEL_Y + math.sin(a) * radius
+  screen.level(12)
+  for row = math.floor(y), ry do
+    local t = util.clamp((row + 0.5 - y) / (ry + 0.5 - y), 0, 1)
+    dot(math.floor(x + (rx - x) * t), row, 1, 1)
   end
   screen.fill()
-  screen.level(10)
-  screen.rect(ROLLER_L - 1, PATH_Y - 1, 3, 3)
-  screen.rect(ROLLER_R - 2, PATH_Y - 1, 3, 3)
+  screen.level(7)
+  dot(LEFT - 1, PATH_Y - 4, 2, 4)
+  dot(LEFT - 2, PATH_Y - 3, 4, 2)
+  screen.fill()
+end
+
+-- The tape from reel to reel and the heads it passes: erase, record, play. A
+-- head is lit while it works.
+local function draw_path(played)
+  draw_side(pack(1 - played), false)
+  draw_side(pack(played), true)
+  screen.level(12)
+  screen.rect(LEFT - 1, PATH_Y, RIGHT - LEFT + 2, 1)
+  screen.fill()
+  -- marks on the tape, so that it is seen to move
+  screen.level(2)
+  for x = LEFT + math.floor(Tape.at * 20) % 6, RIGHT - 1, 6 do
+    screen.rect(x, PATH_Y, 1, 1)
+  end
   screen.fill()
   local heads = {
     Tape.recording and params:get("fxh_tape_mode") == 1,
