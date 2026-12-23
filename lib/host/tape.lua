@@ -26,7 +26,8 @@ local Tape = {
   recording = false,
   busy = false,    -- SC is writing files
   can_undo = false,
-  level = { 0, 0, 0, 0 },
+  level = { 0, 0, 0, 0 },  -- what each track plays
+  input = { 0, 0, 0 },     -- what a take would hold: left, right, their mean
   spans = { {}, {}, {}, {} }, -- per track, the recorded parts: { from, to }
   muted = {},      -- track -> true
   note = nil,      -- a message on the page until the next input
@@ -43,6 +44,18 @@ local loading = false  -- the mix is being set from tape.lua
 local function dir_of(name) return _path.audio .. "fx/tapes/" .. name .. "/" end
 local function exists(id) return params.lookup[id] ~= nil end
 local function silently(id, v) if exists(id) then params:set(id, v, true) end end
+
+--- The level to show for a track: what it would record while it is chosen
+-- and the tape is stopped or recording, otherwise what it plays.
+function Tape.meter(i)
+  local target = Tape.target()
+  if Tape.recording or not Tape.playing then
+    if #target == 1 and target[1] == i then return Tape.input[3] end
+    if #target == 2 and target[1] == i then return Tape.input[1] end
+    if #target == 2 and target[2] == i then return Tape.input[2] end
+  end
+  return Tape.level[i]
+end
 
 --- The tracks the next take goes to.
 function Tape.target() return TARGETS[params:get("fxh_tape_target")] end
@@ -339,6 +352,9 @@ local events = {
     extend_take(at)
     for i = 1, TRACKS do Tape.level[i] = tonumber(a[i + 1]) or 0 end
   end,
+  input = function(a)
+    for i = 1, 3 do Tape.input[i] = tonumber(a[i]) or 0 end
+  end,
   playing = function(a)
     Tape.playing = a[1] == 1
     if not Tape.playing then Tape.level = { 0, 0, 0, 0 } end
@@ -534,7 +550,7 @@ function Tape.reset()
   Tape.name, Tape.length, Tape.at, Tape.note = nil, 0, 0, nil
   Tape.ready, Tape.playing, Tape.recording = false, false, false
   Tape.busy, Tape.can_undo, Tape.choosing = false, false, false
-  Tape.level = { 0, 0, 0, 0 }
+  Tape.level, Tape.input = { 0, 0, 0, 0 }, { 0, 0, 0 }
   Tape.redraw = function() end
 end
 

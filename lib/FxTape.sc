@@ -31,7 +31,7 @@ FxTape {
 	var <>onEvent;                    // function of (event, value ...)
 	var <>fade = 0.02, <>punch = 0.01;
 	var posBus, directBus, head, directSynth, playSynth, recSynth, recTracks;
-	var slot = 0, dirty, responder;
+	var slot = 0, dirty, responder, inputResponder;
 
 	*initClass { jobs = List.new }
 
@@ -86,7 +86,14 @@ FxTape {
 			}).send(server);
 		};
 
-		SynthDef(\fxTapeDirect, { |in, out| Out.ar(out, In.ar(in, 2)) }).send(server);
+		// It also meters what a take would hold, before the direct tracks join:
+		// left, right and, for a single track, the mean of both.
+		SynthDef(\fxTapeDirect, { |in, out|
+			var sig = In.ar(out, 2);
+			SendReply.kr(Impulse.kr(15), '/fxTapeInput',
+				A2K.kr(Amplitude.ar(sig ++ [sig.sum * 0.5], 0.005, 0.3)));
+			Out.ar(out, In.ar(in, 2));
+		}).send(server);
 	}
 
 	// The rack must be running: see FxRack.do.
@@ -110,6 +117,9 @@ FxTape {
 				if(msg[4] > 0) { this.stop; position = 0; this.event(\pos, 0, 0, 0, 0, 0) };
 			};
 		}, '/fxTape', server.addr);
+		inputResponder = OSCFunc({ |msg|
+			if(msg[1] == directSynth.nodeID) { this.event(\input, *msg[3..5]) };
+		}, '/fxTapeInput', server.addr);
 	}
 
 	event { |name ... args| onEvent.value(name, *args) }
@@ -377,6 +387,7 @@ FxTape {
 		this.class.job {
 			this.finish;
 			responder.free;
+			inputResponder.free;
 			directSynth.free;
 			head.free;
 			posBus.free;

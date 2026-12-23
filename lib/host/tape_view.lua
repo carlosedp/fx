@@ -1,7 +1,7 @@
 -- The fx host script's pages for its tape (tape.lua).
 --
--- TAPE, the deck: reels, transport, and a lane per track with its recorded
--- parts, the loop and the head.
+-- TAPE, the deck: reels, what K2 and K3 do, the level a take would get, and a
+-- lane per track with its recorded parts, the loop and the head.
 --
 --   E2        move along the tape          K1 + E2   loop start
 --   E3        track to record, or the tape K1 + E3   loop end
@@ -35,6 +35,7 @@ end
 -- the tape menu: over the deck, opened with K3 on the tape
 
 local menu = nil -- the selected row while it is open
+local on_tape = false -- E3 is on the tape rather than on a track
 
 local function menu_rows()
   local rows = {
@@ -61,13 +62,14 @@ end
 
 local function menu_key(n)
   local row = menu_rows()[menu]
+  -- closed, the cursor is back on a track: K3 records again
   if n == 2 then
-    menu = nil
+    menu, on_tape = nil, false
   elseif n == 3 and row.id then
     local p = params:lookup_param(row.id)
     params:set(row.id, params:get(row.id) % p.count + 1)
   elseif n == 3 then
-    menu = nil
+    menu, on_tape = nil, false
     row[2]()
   end
 end
@@ -102,7 +104,6 @@ end
 
 local Deck = {}
 
-local on_tape = false -- E3 is on the tape rather than on a track
 local down = nil      -- K2, while it is held
 
 --- For tests: is the tape menu open?
@@ -185,23 +186,43 @@ local function draw_reel(x, y, fill, angle)
   screen.fill()
 end
 
-local function draw_transport(x, y)
-  if Tape.recording then
-    screen.level(15)
-    screen.circle(x, y, 3)
+-- the input level: a bar for one track, two for a pair, with the peak held
+local VU_TOP, VU_BOTTOM, VU_FLOOR = 21, 40, -48
+local peaks = {} -- bar -> { height, time }
+
+local function draw_vu(x, amps)
+  local full = VU_BOTTOM - VU_TOP
+  local w = #amps == 1 and 5 or 3
+  for i, amp in ipairs(amps) do
+    local left = x - 2 + (i - 1) * 4 - (#amps - 1)
+    local h = util.round(Meter.scale(amp, VU_FLOOR) * full)
+    local peak = peaks[i]
+    if not peak or h >= peak[1] or util.time() - peak[2] > 1.2 then
+      peak = { h, util.time() }
+      peaks[i] = peak
+    end
+    screen.level(2)
+    screen.rect(left, VU_TOP, w, full)
     screen.fill()
-  elseif Tape.playing then
-    screen.level(15)
-    screen.move(x - 2, y - 3)
-    screen.line(x + 3, y)
-    screen.line(x - 2, y + 3)
-    screen.close()
-    screen.fill()
-  else
-    screen.level(5)
-    screen.rect(x - 2, y - 2, 5, 5)
-    screen.fill()
+    if h > 0 then
+      screen.level(amp >= 1 and 15 or 9)
+      screen.rect(left, VU_BOTTOM - h, w, h)
+      screen.fill()
+    end
+    if peak[1] > 0 then
+      screen.level(15)
+      screen.rect(left, VU_BOTTOM - peak[1], w, 1)
+      screen.fill()
+    end
   end
+end
+
+-- what the keys do now, at the side each one is on
+local function key_labels()
+  if not Tape.name then return "K2 tapes", "K3 tapes" end
+  if alt() then return "K2 loop", "K3 undo" end
+  return Tape.playing and "K2 stop" or "K2 play",
+    on_tape and "K3 menu" or Tape.recording and "K3 end" or "K3 rec"
 end
 
 local function lane_x(seconds)
@@ -243,10 +264,10 @@ function Deck.redraw()
     screen.level((on_tape or not Tape.name) and 15 or 5)
     screen.text(Tape.name and string.sub(Tape.name, 1, 20) or "no tape")
     screen.move(127, 17)
-    local state = not Tape.name and "K3 tapes" or Tape.recording and "REC" or Tape.busy and "saving"
-      or not Tape.ready and "loading" or on_tape and "K3 menu"
+    local state = Tape.recording and "REC" or Tape.busy and "saving"
+      or Tape.name and not Tape.ready and "loading" or Tape.playing and "play"
     if state then
-      screen.level(15)
+      screen.level(Tape.recording and 15 or 5)
       screen.text_right(state)
     end
   end
@@ -254,14 +275,21 @@ function Deck.redraw()
   local target = Tape.target()
   local played = Tape.length > 0 and util.clamp(Tape.at / Tape.length, 0, 1) or 0
   local angle = -(Tape.at * 2.4) % (2 * math.pi)
-  draw_reel(47, 30, 1 - played, angle)
-  draw_reel(81, 30, played, angle)
-  draw_transport(64, 30)
+  draw_reel(48, 30, 1 - played, angle)
+  draw_reel(80, 30, played, angle)
+  draw_vu(64, #target == 1 and { Tape.input[3] } or { Tape.input[1], Tape.input[2] })
+  local k2, k3 = key_labels()
+  screen.level(8)
+  screen.move(0, 27)
+  screen.text(k2)
+  screen.level((Tape.recording or on_tape) and 15 or 8)
+  screen.move(127, 27)
+  screen.text_right(k3)
   screen.level(on_tape and 5 or 15)
-  screen.move(0, 33)
+  screen.move(0, 37)
   screen.text("> " .. params:string("fxh_tape_target"))
   screen.level(5)
-  screen.move(127, 33)
+  screen.move(127, 37)
   screen.text_right(params:string("fxh_tape_mode"))
 
   for i = 1, TRACKS do
@@ -363,7 +391,7 @@ function Tracks.redraw()
         screen.fill()
       end
     end
-    local amp = Tape.level[i]
+    local amp = Tape.meter(i)
     local m = util.round(Meter.scale(amp, -48) * (BOTTOM - TOP))
     if m > 0 then
       screen.level(amp >= 1 and 15 or 4)
@@ -387,7 +415,7 @@ end
 
 --- For the script's cleanup.
 local function reset()
-  held, menu, on_tape, down = false, nil, false, nil
+  held, menu, on_tape, down, peaks = false, nil, false, nil, {}
 end
 
 return { deck = Deck, tracks = Tracks, reset = reset }

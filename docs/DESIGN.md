@@ -453,6 +453,12 @@ norns, so the mod could offer it later.
   in a menu over the deck. A lane shows a track's recorded parts, which Lua
   keeps from the positions SC reports (about 1/15 s exact), not a waveform:
   that would mean reading the files. Undo swaps them with the audio.
+- **Input level**: the direct synth, which always runs, also meters the main
+  bus just before the direct tracks join: exactly what a take would hold.
+- **K3 is record, except on the tape's name**, where it opens the menu. The
+  cursor leaves the name whenever the menu closes, and the page always says
+  what K2 and K3 do: a K3 that opened the menu again was taken for a take
+  that recorded nothing.
 - **Erase and rename** go through SC's job queue, as the files are SC's.
   Erase counts as a take, so undo covers it.
 - **Reports**: SC sends `/fx/tape/<event>` to matron (position and levels at

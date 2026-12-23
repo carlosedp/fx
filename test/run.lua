@@ -1319,6 +1319,27 @@ check("K1 + K3 undoes it, on the lanes too", engine_called("tape_undo") and span
 key(3, 1)
 check("and again redoes it", spans(3) == "12.5-14")
 
+-- K3 records again after the menu, whatever it was opened for
+key(1, 0)
+menu("load")
+tap(2)
+engine_calls = {}
+tap(3)
+check("after the menu K3 records", engine_called("tape_rec", 1) and not TapeView.deck.in_menu())
+
+-- the input level
+from_sc("input", 0.5, 0.25, 0.375)
+from_sc("playing", 0)
+params:set("fxh_tape_target", 1)
+check("a chosen track shows its input while the tape is stopped", Tape.meter(1) == 0.375 and Tape.meter(2) == 0 and pcall(redraw))
+params:set("fxh_tape_target", 5)
+check("a pair the two sides", Tape.meter(1) == 0.5 and Tape.meter(2) == 0.25 and pcall(redraw))
+from_sc("playing", 1)
+from_sc("pos", 15, 0.1, 0.2, 0, 0)
+check("playing, a track shows what it plays", Tape.meter(1) == 0.1 and Tape.meter(2) == 0.2)
+params:set("fxh_tape_target", 6)
+key(1, 1)
+
 -- loop points
 enc(2, 1) enc(3, -1)
 check("K1 + E2 and E3 move the loop points", near(params:get("fxh_tape_loop_start"), 0.1)

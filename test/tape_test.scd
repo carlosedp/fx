@@ -62,7 +62,10 @@ fork { try {
 
 	// a single track takes the mean of both sides, a pair the sides
 	src = Synth(\tapeSrc, [], FxRack.group, \addBefore);
-	0.1.wait;
+	0.5.wait;
+	x = last.(\input);
+	check.("the input is metered with the tape stopped (left %, right %, mean %)".format(*x[1..3].round(0.01)),
+		(x[1] - 0.2).abs < 0.03 and: { (x[2] - 0.2).abs < 0.03 } and: { x[3] > 0.1 });
 	tape.arm([1]);
 	tape.record;
 	check.("record starts the tape", tape.playing and: { tape.recording });
@@ -174,6 +177,7 @@ fork { try {
 	d = grab.(capBuf).clump(2).flop[0];
 	check.("a direct track is heard (peak %) but not recorded (peak %)".format(peak.(d).round(0.01), peak.(track.(3)).round(1e-6)),
 		(peak.(d) - 0.2).abs < 0.02 and: { peak.(track.(3)) < 1e-6 });
+	check.("nor in the input meter", last.(\input)[1] < 0.001);
 	check.("play, jump and stop do not click (step %)".format(maxStep.(d).round(0.001)), maxStep.(d) < 0.02);
 	capBuf.free;
 
