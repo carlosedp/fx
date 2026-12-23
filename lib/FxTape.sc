@@ -222,7 +222,7 @@ FxTape {
 		synth.onFree {
 			if(recSynth === synth) { recSynth = nil };
 		};
-		this.event(\recording, 1);
+		this.event(\recording, 1, position / server.sampleRate);
 	}
 
 	punchOut {
@@ -290,7 +290,41 @@ FxTape {
 		};
 	}
 
-	arm { |tracks| armed = tracks.select { |t| t.inclusivelyBetween(1, 4) }.asSet.asArray.sort.keep(2) }
+	// Blank tracks, as a take of its own: undo brings them back.
+	erase { |tracks|
+		tracks = this.valid(tracks);
+		if(recording or: { tracks.isEmpty }) { ^this };
+		this.class.job {
+			this.settle;
+			this.save;
+			if(bufs.notNil) {
+				tracks.do { |t|
+					this.move(this.path(t), this.path(t, ".prev"));
+					bufs[t - 1].zero;
+				};
+				server.sync;
+				undoTracks = tracks;
+				this.event(\undo, 1);
+			};
+		};
+	}
+
+	// Move the tape to another directory, which must not exist.
+	rename { |argDir|
+		this.class.job {
+			this.settle;
+			this.save;
+			if(bufs.notNil and: { File.exists(argDir).not }) {
+				this.move(dir, argDir);
+				dir = argDir;
+				this.event(\renamed, dir);
+			};
+		};
+	}
+
+	valid { |tracks| ^tracks.select { |t| t.inclusivelyBetween(1, 4) }.asSet.asArray.sort.keep(2) }
+
+	arm { |tracks| armed = this.valid(tracks) }
 
 	add_ { |value| add = value.asInteger.clip(0, 1); this.reroute }
 

@@ -38,6 +38,8 @@ Engine_FxPlayer : CroneEngine {
 		this.tapeCommand(\tape_track, "isf", { |msg| tape.setTrack(msg[1], msg[2].asSymbol, msg[3]) });
 		this.tapeCommand(\tape_loop, "iff", { |msg| tape.setLoop(msg[1], msg[2], msg[3]) });
 		this.tapeCommand(\tape_undo, "", { tape.undo });
+		this.tapeCommand(\tape_erase, "ii", { |msg| tape.erase(msg[1..2].collect(_.asInteger)) });
+		this.tapeCommand(\tape_rename, "s", { |msg| tape.rename(msg[1].asString) });
 	}
 
 	tapeCommand { |name, types, f|

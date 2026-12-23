@@ -230,7 +230,7 @@ script: load the **fx** script below for those.
 The mod also installs a script, **fx** in SELECT, that makes the rack a
 mixing console of its own: for processing what is patched into the norns
 inputs, or a sound file, with no other script. It needs the mod enabled.
-E1 switches between four pages.
+E1 switches between five pages.
 
 **MIX** has a strip for each level the rack has, with the rack's meters:
 
@@ -269,12 +269,24 @@ again), through the **rack** like any other source, or not at all (**off**).
 
 | control | does |
 | ------- | ---- |
-| E2 | move between fields: tape, position, record target, mode, loop, then each track's return, level and pan |
-| E3 | change the selected field |
-| K2 | play / stop |
-| K3 | record on / off; with the tape's name selected, choose, make or delete a tape |
-| K1 + K2 | back to the start |
+| E2 | move along the tape |
+| E3 | the track or pair to record; one step before track 1 is the tape itself |
+| K2 | play / stop; hold it to go back to the start |
+| K3 | record on / off; on the tape, its menu |
+| K1 + E2, K1 + E3 | loop start, loop end |
+| K1 + K2 | loop on / off |
 | K1 + K3 | undo the last take; again to redo it |
+
+![TAPE: the deck, its loop and the recorded parts of four tracks](docs/img/fx-tape.png)
+
+The four lanes show where each track holds a recording. The menu loads, makes,
+renames and deletes tapes, erases the chosen track, sets the record mode, and
+puts a loop point where the tape is.
+
+**TRACKS** is the tape's mixer and works like MIX: E2 track, E3 level, K1 + E3
+pan, K2 where the track plays (direct, off, rack), K3 mute.
+
+![TRACKS: a strip per track, the fourth one muted](docs/img/fx-tracks.png)
 
 - Recording to 1, 2, 3 or 4 is mono, the mean of both sides; 1+2 and 3+4
   record in stereo and pan the pair left and right.
@@ -287,7 +299,7 @@ again), through the **rack** like any other source, or not at all (**off**).
   and are held in memory: about 45, 130 and 270 MB. One that does not fit is
   refused.
 - Takes are saved when they end, to `dust/audio/fx/tapes/<name>/` as WAV files.
-- Loop start and end are in PARAMETERS > EDIT > tape, as is all of the above.
+- All of this is also in PARAMETERS > EDIT > tape, for MIDI maps.
 
 Notes:
 

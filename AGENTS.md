@@ -94,17 +94,19 @@ motion.
     instance of the rack page (`Page.new`), and the meters are a shared
     module (`lib/meter.lua`).
 
-11. The tape, stage 1 (branch `tape-machine`; `lib/FxTape.sc`,
-    `lib/host/tape.lua`, TAPE page): four tracks, direct and rack returns,
+11. The tape, stages 1 and 2 (branch `tape-machine`; `lib/FxTape.sc`,
+    `lib/host/tape.lua`, `tape_view.lua`, TAPE and TRACKS pages): four tracks, direct and rack returns,
     replace and add, undo, tapes on disk. See "The tape" in the design. The
     tape test passes locally and on a Pi 3B, and the script was driven there
     over the REPL (3 min tape: 130 MB, saved in 0.5 s, CPU +1 point, no
-    xruns). Not yet used by hand or judged by ear.
+    xruns). Stage 2 (deck, lanes, loop points,
+    TRACKS, tape menu, erase, rename) was driven there too. Not yet judged by
+    ear, nor K1 gestures and held K2 tried by hand. `fx-mix`, `fx-rack` and
+    `fx-file` in `docs/img` still show the old title line.
 
 ## Next
 
-The tape's next stages, agreed with the user: 2. a better TAPE page and tape
-management; 3. machines (studio, vintage, cassette) with a wear amount and a
+The tape's next stages, agreed with the user: 3. machines (studio, vintage, cassette) with a wear amount and a
 calibration page, one DSP with different settings, saturation and bandwidth
 printed on record, wow, flutter, hiss and dropouts on playback; 4. minidisc
 and the artwork. The user's sketches resemble the OP-1 field's tape screens:
@@ -302,6 +304,10 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
   before sending keys, and do not send input while the user is playing.
 - **A slow sclang routine shortens its next waits.** Comparing long arrays on
   a Pi takes seconds, and the routine then catches up. `server.sync` first.
+- **A screenshot right after `redraw` can catch half a frame.** Sleep 0.2 s
+  before `screen_export_screenshot`.
+- **`util.make_dir` does not quote its path**: a name with a space makes two
+  directories.
 - **Engine commands for the tape go through `FxRack.do`**: the engine can be
   up before the rack is.
 - **xruns at restart and script load are normal on some devices.** Judge a

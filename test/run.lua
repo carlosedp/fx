@@ -98,7 +98,7 @@ screen = setmetatable({}, { __index = function() return function() end end })
 -- textentry answers with whatever the test queued
 local typed
 package.preload['textentry'] = function()
-  return { enter = function(callback) callback(typed) end }
+  return { enter = function(callback, default) callback(typed == "default" and default or typed) end }
 end
 
 local quiet_print = print
@@ -1041,11 +1041,12 @@ for _ = 1, 3 do
   drew = drew and pcall(redraw)
   enc(1, 1)
 end
+enc(1, 1)
 drew = drew and pcall(redraw)
-check("its four pages draw", drew)
+check("its five pages draw", drew)
 
 -- MIX
-for _ = 1, 3 do enc(1, -1) end
+for _ = 1, 4 do enc(1, -1) end
 Console.select("in")
 enc(3, -20)
 check("E3 sets a strip's level", near(params:get("fx_input_level"), 0.8))
@@ -1229,91 +1230,198 @@ host_stop()
 
 -- TAPE
 local Tape = require 'fx/lib/host/tape'
+local TapeView = require 'fx/lib/host/tape_view'
 local tapes = _path.audio .. "fx/tapes/"
 local function from_sc(event, ...) osc.event("/fx/tape/" .. event, { ... }) end
+local function run_clocks()
+  for _, co in ipairs(clocks) do
+    if coroutine.status(co) == "suspended" then coroutine.resume(co) end
+  end
+end
+local function tap(n) key(n, 1) key(n, 0) end
 local picked, offered
 package.preload['listselect'] = function()
   return { enter = function(entries, callback) offered = entries callback(picked) end }
 end
+-- open the tape menu and choose a row by how it begins
+local function menu(row)
+  if Tape.name then enc(3, -1) for _ = 1, 6 do enc(3, -1) end end
+  tap(3)
+  local opened = TapeView.deck.in_menu()
+  local order = { "load", "new", "length", "mode", "loop in", "loop out", "erase", "rename", "delete" }
+  for _ = 1, 9 do enc(2, -1) end
+  for _, name in ipairs(order) do
+    if name == row then break end
+    enc(2, 1)
+  end
+  return opened
+end
+local function spans(i)
+  local out = {}
+  for _, s in ipairs(Tape.spans[i]) do table.insert(out, string.format("%g-%g", s[1], s[2])) end
+  return table.concat(out, " ")
+end
+
 host_start()
 for _ = 1, 3 do enc(1, 1) end
-key(2, 1) key(3, 1)
-check("with no tape K2 does not play, and K3 offers a new one", not engine_called("tape_play")
-  and offered[1] == "+ new tape" and pcall(redraw))
 params:set("fxh_tape_rec", 1)
-check("nor does the record param, which goes back off", not engine_called("tape_rec") and params:get("fxh_tape_rec") == 0)
+check("with no tape the record param goes back off", not engine_called("tape_rec") and params:get("fxh_tape_rec") == 0)
 params:set("fxh_tape_length", 1)
-typed, picked = "../one/", "+ new tape"
-key(3, 1)
-check("a new tape gets a directory of its own, its name made safe", Tape.name == "one"
+tap(2)
+check("with no tape any key opens the menu", TapeView.deck.in_menu() and pcall(redraw))
+tap(2)
+check("and K2 closes it", not TapeView.deck.in_menu())
+typed = "default"
+menu("new") tap(3)
+check("the name offered for a new tape works", Tape.name == "tape 1" and util.file_exists(tapes .. "tape 1/tape.lua")
+  and not util.file_exists(tapes .. "tape"))
+Tape.delete()
+from_sc("ready", 0, tapes .. "tape 1/")
+check("and it can be deleted again", not util.file_exists(tapes .. "tape 1"))
+typed = "../one/"
+check("the menu makes a new tape", menu("new"))
+tap(3)
+check("in a directory of its own, its name made safe", Tape.name == "one" and not TapeView.deck.in_menu()
   and util.file_exists(tapes .. "one/tape.lua") and engine_called("tape_open", tapes .. "one/") and Tape.length == 60)
-key(2, 1)
+tap(2)
 check("it does not play before SC has loaded it", not engine_called("tape_play"))
 from_sc("ready", 1, tapes .. "other/")
 check("nor when another tape is ready", not Tape.ready)
 from_sc("ready", 1, tapes .. "one/")
 check("once ready its loop is sent", Tape.ready and engine_called("tape_loop", 0))
-key(2, 1)
+tap(2)
 from_sc("playing", 1)
 from_sc("pos", 12.5, 0.5, 0, 0, 0)
 check("K2 plays it, and SC reports the position", engine_called("tape_play", 0) and Tape.playing
   and Tape.at == 12.5 and Tape.level[1] == 0.5 and params:get("fxh_tape_play") == 1)
-Tape.view.select("target")
-enc(3, 5)
+run_clocks()
+check("a short K2 does not go back to the start", Tape.at == 12.5)
+for _ = 1, 9 do enc(3, 1) end
 check("E3 chooses the tracks to record", params:string("fxh_tape_target") == "3+4" and engine_called("tape_arm", 3))
-key(3, 1)
+tap(3)
 check("K3 records, a pair panned as recorded", engine_called("tape_rec", 1)
   and params:get("fxh_tape_pan_3") == -1 and params:get("fxh_tape_pan_4") == 1)
-from_sc("recording", 1)
-engine_calls = {}
-Tape.view.select("position")
-enc(3, 1)
-check("a take is not cut by turning the position", Tape.at == 12.5 and pcall(redraw))
-key(3, 1)
+from_sc("recording", 1, 12.5)
+enc(2, 1)
+check("a take is not cut by turning the position", Tape.at == 12.5)
+from_sc("pos", 14, 0, 0, 0, 0)
+check("the lanes show the take as it grows", spans(3) == "12.5-14" and spans(4) == "12.5-14" and spans(1) == "" and pcall(redraw))
+tap(3)
 check("K3 again ends the take", engine_called("tape_rec", 0))
 from_sc("recording", 0)
+from_sc("pos", 15, 0, 0, 0, 0)
+check("and the part with it", spans(3) == "12.5-14")
 key(1, 1) key(3, 1)
 check("nothing to undo until SC has saved a take", not engine_called("tape_undo"))
 from_sc("undo", 1)
 key(3, 1)
-check("K1 + K3 undoes it", engine_called("tape_undo"))
+check("K1 + K3 undoes it, on the lanes too", engine_called("tape_undo") and spans(3) == "")
+key(3, 1)
+check("and again redoes it", spans(3) == "12.5-14")
+
+-- loop points
+enc(2, 1) enc(3, -1)
+check("K1 + E2 and E3 move the loop points", near(params:get("fxh_tape_loop_start"), 0.1)
+  and near(params:get("fxh_tape_loop_end"), 59.9) and pcall(redraw))
+tap(2)
+check("K1 + K2 turns the loop on", params:get("fxh_tape_loop") == 2 and engine_called("tape_loop", 1))
 key(1, 0)
-Tape.view.select("return 2")
-enc(3, -1)
-check("each track plays direct or through the rack", params:string("fxh_tape_return_2") == "rack"
-  and engine_called("tape_track", 2))
+params:set("fxh_tape_loop_start", 0) params:set("fxh_tape_loop_end", 20)
+Tape.at = 30
+params:set("fxh_tape_target", 1)
+menu("loop in") tap(3)
+check("a loop start past the loop's end takes the rest of the tape", near(params:get("fxh_tape_loop_start"), 30)
+  and near(params:get("fxh_tape_loop_end"), 60))
+Tape.at = 40
+menu("loop out") tap(3)
+check("the loop ends at the head", near(params:get("fxh_tape_loop_end"), 40) and near(params:get("fxh_tape_loop_start"), 30))
+params:set("fxh_tape_target", 1)
+from_sc("recording", 1, 38)
+from_sc("pos", 39.5, 0, 0, 0, 0)
+from_sc("pos", 31, 0, 0, 0, 0)
+check("a take round the loop is drawn in two parts", spans(1) == "30-31 38-40")
+from_sc("pos", 38.5, 0, 0, 0, 0)
+check("that meet again", spans(1) == "30-40")
+from_sc("recording", 0)
+from_sc("undo", 1)
+menu("erase") tap(3)
+check("the menu erases the chosen track", engine_called("tape_erase", 1) and spans(1) == "" and spans(3) == "12.5-14")
+from_sc("undo", 1)
+Tape.undo()
+check("which undo brings back", spans(1) == "30-40")
+menu("mode") enc(3, 1)
+check("E3 changes an option in the menu", params:string("fxh_tape_mode") == "add" and TapeView.deck.in_menu() and pcall(redraw))
+tap(3)
+check("and so does K3", params:string("fxh_tape_mode") == "replace")
+tap(2)
+key(2, 1)
+run_clocks()
+key(2, 0)
+check("K2 held goes back to the start", Tape.at == 0)
+run_clocks()
 from_sc("playing", 0)
 check("the play param follows SC when the tape stops", params:get("fxh_tape_play") == 0)
 
+-- TRACKS
+enc(1, 1)
+enc(2, 1)
+key(2, 1) key(2, 1)
+check("K2 moves a track between direct, off and rack", params:string("fxh_tape_return_2") == "rack"
+  and engine_called("tape_track", 2) and pcall(redraw))
+enc(3, -20)
+engine_calls = {}
+tap(3)
+check("K3 mutes it and leaves its level", Tape.muted[2] and engine_calls[1][4] == 0
+  and near(params:get("fxh_tape_level_2"), 0.8) and pcall(redraw))
+tap(3)
+check("and unmutes it", not Tape.muted[2] and near(engine_calls[#engine_calls][4], 0.8))
+key(1, 1) enc(3, -10) key(1, 0)
+check("K1 + E3 pans it", params:get("fxh_tape_pan_2") < 0)
+tap(3)
+enc(1, -1)
+
+-- tapes
 typed = "two"
-Tape.view.select("tape")
-key(3, 1)
+menu("new") tap(3)
 from_sc("ready", 1, tapes .. "two/")
-check("another tape starts with a mix of its own", Tape.name == "two" and params:string("fxh_tape_return_2") == "direct")
-typed = "two"
-key(3, 1)
+check("another tape starts with a mix of its own, unmuted", Tape.name == "two" and not Tape.muted[2]
+  and params:string("fxh_tape_return_2") == "direct" and spans(1) == "")
+menu("new") tap(3)
 check("a name in use is refused", Tape.name == "two" and Tape.note == "two exists")
-picked = "one"
-key(3, 1)
-check("and each tape brings its mix back", Tape.name == "one" and params:string("fxh_tape_return_2") == "rack"
-  and params:get("fxh_tape_pan_4") == 1)
+picked = "one  1:00"
+menu("load") tap(3)
+check("each tape brings its mix, loop and parts back", Tape.name == "one" and params:string("fxh_tape_return_2") == "rack"
+  and params:get("fxh_tape_pan_4") == 1 and near(params:get("fxh_tape_loop_start"), 30) and spans(1) == "30-40")
 from_sc("ready", 1, tapes .. "one/")
+typed = "two"
+menu("rename") tap(3)
+check("renaming to a name in use is refused", not engine_called("tape_rename"))
+typed = "three"
+menu("rename") tap(3)
+check("SC moves a renamed tape", engine_called("tape_rename", tapes .. "three/") and Tape.name == "one")
+os.rename(tapes .. "one", tapes .. "three")
+from_sc("renamed", tapes .. "three/")
+check("and the script follows", Tape.name == "three" and params:get("fxh_tape_name") == "three")
 host_stop()
 check("the tape is not in the way of osc.event at the end", osc.event == nil)
 host_start()
-check("the next start loads the last tape", Tape.name == "one" and engine_called("tape_open", tapes .. "one/"))
-from_sc("ready", 1, tapes .. "one/")
-os.execute("touch " .. tapes .. "one/1.wav " .. tapes .. "one/1.prev.wav " .. tapes .. "one/notes.txt")
-picked = "keep one"
+check("the next start loads the last tape", Tape.name == "three" and engine_called("tape_open", tapes .. "three/"))
+from_sc("ready", 1, tapes .. "three/")
+os.execute("touch " .. tapes .. "three/1.wav " .. tapes .. "three/1.prev.wav " .. tapes .. "three/notes.txt")
+picked = "keep three"
 Tape.ask_delete()
-check("deleting asks first", Tape.name == "one" and offered[2] == "delete one")
-picked = "delete one"
+check("deleting asks first", Tape.name == "three" and offered[2] == "delete three")
+picked = "delete three"
 Tape.ask_delete()
-check("and waits for SC to close the tape", engine_called("tape_close") and util.file_exists(tapes .. "one/1.wav"))
-from_sc("ready", 0, tapes .. "one/")
-check("then removes the tape and nothing else", not util.file_exists(tapes .. "one/1.wav")
-  and not util.file_exists(tapes .. "one/1.prev.wav") and util.file_exists(tapes .. "one/notes.txt")
+check("and waits for SC to close the tape", engine_called("tape_close") and util.file_exists(tapes .. "three/1.wav"))
+from_sc("ready", 0, tapes .. "three/")
+check("then removes the tape and nothing else", not util.file_exists(tapes .. "three/1.wav")
+  and not util.file_exists(tapes .. "three/1.prev.wav") and util.file_exists(tapes .. "three/notes.txt")
   and Tape.list()[1] == "two" and #Tape.list() == 1)
+-- a tape made before the recorded parts were kept
+os.execute("mkdir -p " .. tapes .. "old && touch " .. tapes .. "old/2.wav")
+local old = io.open(tapes .. "old/tape.lua", "w") old:write("return {{length=60}}") old:close()
+check("on an older tape a track with a file is shown whole", Tape.open("old") and spans(2) == "0-60" and spans(1) == "")
 -- too long for the memory there is
 local real_open = io.open
 io.open = function(path, ...)

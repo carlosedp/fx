@@ -448,6 +448,13 @@ norns, so the mod could offer it later.
   saves a running take by itself, and the next script's tape waits for that.
 - **A jump ends a take**, and a short dip (128 samples) hides the loop's
   seam; a loop printed through the rack therefore holds that dip.
+- **Pages** (`lib/host/tape_view.lua`): TAPE is the deck, for what is done
+  while playing; TRACKS is the tape's mixer, with MIX's gestures; the rest is
+  in a menu over the deck. A lane shows a track's recorded parts, which Lua
+  keeps from the positions SC reports (about 1/15 s exact), not a waveform:
+  that would mean reading the files. Undo swaps them with the audio.
+- **Erase and rename** go through SC's job queue, as the files are SC's.
+  Erase counts as a take, so undo covers it.
 - **Reports**: SC sends `/fx/tape/<event>` to matron (position and levels at
   15 Hz, playing, recording, busy, undo, ready, note), received through the
   meters' `osc.event` handler. The page and the MIDI params show what SC

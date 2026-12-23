@@ -141,6 +141,20 @@ fork { try {
 	check.("undoing the first take of a track leaves it blank", peak.(track.(3)) == 0 and: { File.exists(dir +/+ "3.wav").not });
 	half.free;
 
+	tape.erase([1]);
+	settle.();
+	check.("erase blanks a track, file and all", peak.(track.(1)) == 0 and: { File.exists(dir +/+ "1.wav").not });
+	tape.undo;
+	settle.();
+	check.("and undo brings it back", differs.(a, track.(1), 1, 0, 95999) == 0 and: { File.exists(dir +/+ "1.wav") });
+	("rm -rf" + (dir ++ " 2").shellQuote).systemCmd;
+	tape.rename(dir ++ " 2");
+	settle.();
+	check.("a renamed tape takes its files along", tape.dir == (dir ++ " 2") and: { File.exists(dir ++ " 2/1.wav") }
+		and: { File.exists(dir).not } and: { last.(\renamed).notNil });
+	tape.rename(dir);
+	settle.();
+
 	// a direct track is heard but not recorded
 	[1, 2].do { |t| tape.setTrack(t, \return, 2) };
 	capBuf = Buffer.alloc(s, 48000, 2);
