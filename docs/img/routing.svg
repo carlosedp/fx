@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="900" viewBox="0 0 960 900" font-family="Helvetica, Arial, sans-serif" font-size="14">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#333"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2563a8"/>
+    </marker>
+    <marker id="arrowRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b4451f"/>
+    </marker>
+    <style>
+      .box { fill: #f4f4f2; stroke: #333; stroke-width: 1.5; }
+      .src { fill: #eef4fb; stroke: #2563a8; stroke-width: 1.5; }
+      .ins { fill: #fdf1e7; stroke: #b4451f; stroke-width: 1.5; }
+      .send { fill: #eef7ee; stroke: #2f7a3a; stroke-width: 1.5; }
+      .ctl { fill: #f5effa; stroke: #6b4b9a; stroke-width: 1.5; }
+      .line { stroke: #333; stroke-width: 1.8; fill: none; }
+      .blue { stroke: #2563a8; stroke-width: 1.8; fill: none; }
+      .red { stroke: #b4451f; stroke-width: 1.8; fill: none; }
+      .dash { stroke-dasharray: 6 4; }
+      .bus { stroke: #111; stroke-width: 6; }
+      .h1 { font-size: 20px; font-weight: bold; }
+      .h2 { font-size: 15px; font-weight: bold; }
+      .small { font-size: 12px; fill: #444; }
+      .param { font-size: 12px; fill: #6b4b9a; font-family: Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <rect width="960" height="900" fill="#ffffff"/>
+  <text x="30" y="36" class="h1">fx rack: signal flow</text>
+  <text x="30" y="56" class="small">[brackets] are params. Everything runs inside SuperCollider, before the norns mixer.</text>
+
+  <!-- the main bus -->
+  <line x1="400" y1="92" x2="400" y2="640" class="bus"/>
+  <text x="412" y="100" class="h2">main bus</text>
+  <text x="412" y="116" class="small">SuperCollider's output</text>
+
+  <!-- sources -->
+  <text x="30" y="96" class="h2">sources</text>
+  <rect x="30" y="110" width="250" height="46" rx="6" class="src"/>
+  <text x="44" y="131">engine of any script</text>
+  <text x="44" y="148" class="small">or the fx script's file player</text>
+  <line x1="280" y1="133" x2="394" y2="133" class="blue" marker-end="url(#arrowBlue)"/>
+
+  <rect x="30" y="176" width="250" height="46" rx="6" class="src"/>
+  <text x="44" y="197">audio inputs</text>
+  <text x="44" y="214" class="param">[input level] [stereo | mono]</text>
+  <line x1="280" y1="199" x2="394" y2="199" class="blue" marker-end="url(#arrowBlue)"/>
+
+  <rect x="30" y="242" width="250" height="46" rx="6" class="src"/>
+  <text x="44" y="263">softcut (norns 3.x)</text>
+  <text x="44" y="280" class="param">[softcut: through rack]</text>
+  <line x1="280" y1="265" x2="394" y2="265" class="blue" marker-end="url(#arrowBlue)"/>
+
+  <!-- softcut's feed -->
+  <path d="M 70 156 C 10 180, 10 250, 30 268" class="blue dash" marker-end="url(#arrowBlue)"/>
+  <text x="34" y="306" class="small">softcut records the engine dry, before the rack,</text>
+  <text x="34" y="321" class="small">at LEVELS &gt; input engine (only when softcut is</text>
+  <text x="34" y="336" class="small">through the rack, so it never records itself)</text>
+
+  <!-- pre taps and returns -->
+  <circle cx="400" cy="360" r="5" fill="#2f7a3a"/>
+  <line x1="405" y1="360" x2="574" y2="360" class="line" marker-end="url(#arrow)"/>
+  <text x="430" y="352" class="small">tap: pre insert</text>
+  <line x1="574" y1="392" x2="406" y2="392" class="line" marker-end="url(#arrow)"/>
+  <text x="430" y="410" class="small">return to: pre insert</text>
+
+  <!-- the insert chain -->
+  <rect x="300" y="430" width="200" height="150" rx="8" class="ins"/>
+  <text x="316" y="452" class="h2">inserts, in series</text>
+  <rect x="330" y="462" width="140" height="22" rx="4" fill="#fff" stroke="#b4451f"/>
+  <text x="400" y="478" text-anchor="middle">ins 1</text>
+  <rect x="330" y="489" width="140" height="22" rx="4" fill="#fff" stroke="#b4451f"/>
+  <text x="400" y="505" text-anchor="middle">ins 2</text>
+  <rect x="330" y="516" width="140" height="22" rx="4" fill="#fff" stroke="#b4451f"/>
+  <text x="400" y="532" text-anchor="middle">ins 3</text>
+  <rect x="330" y="543" width="140" height="22" rx="4" fill="#fff" stroke="#b4451f"/>
+  <text x="400" y="559" text-anchor="middle">ins 4</text>
+  <text x="292" y="500" text-anchor="end" class="small">each one:</text>
+  <text x="292" y="516" text-anchor="end" class="param">[dry/wet]</text>
+  <text x="292" y="532" text-anchor="end" class="param">[bypass]</text>
+
+  <!-- post taps and returns -->
+  <circle cx="400" cy="604" r="5" fill="#2f7a3a"/>
+  <line x1="405" y1="604" x2="574" y2="604" class="line" marker-end="url(#arrow)"/>
+  <text x="430" y="596" class="small">tap: post insert</text>
+  <line x1="574" y1="632" x2="406" y2="632" class="line" marker-end="url(#arrow)"/>
+  <text x="430" y="650" class="small">return to: post insert</text>
+
+  <!-- output -->
+  <line x1="400" y1="640" x2="400" y2="690" class="line" marker-end="url(#arrow)"/>
+  <rect x="250" y="694" width="300" height="56" rx="6" class="box"/>
+  <text x="400" y="716" text-anchor="middle" class="h2">norns mixer</text>
+  <text x="400" y="736" text-anchor="middle" class="small">LEVELS &gt; engine, reverb, compressor, tape, output</text>
+
+  <!-- send block -->
+  <rect x="580" y="96" width="350" height="560" rx="8" class="send"/>
+  <text x="596" y="120" class="h2">send a and send b</text>
+  <text x="596" y="138" class="small">two of these; each taps and returns on its own side</text>
+
+  <text x="596" y="170" class="small">inputs, summed:</text>
+  <text x="610" y="188">tap from the main bus</text>
+  <text x="610" y="204" class="param">[send level] [tap: pre | post]</text>
+  <text x="610" y="224">the other send</text>
+  <text x="610" y="240" class="param">[b to send a]</text>
+  <text x="610" y="260">voices of fx-aware engines</text>
+  <text x="610" y="276" class="small">FxSetup.sendA / ~sendA</text>
+
+  <line x1="755" y1="286" x2="755" y2="310" class="line" marker-end="url(#arrow)"/>
+  <rect x="640" y="312" width="230" height="40" rx="5" fill="#fff" stroke="#2f7a3a"/>
+  <text x="755" y="330" text-anchor="middle">inlet</text>
+  <text x="755" y="345" text-anchor="middle" class="small">limiter: keeps feedback bounded</text>
+  <line x1="755" y1="352" x2="755" y2="372" class="line" marker-end="url(#arrow)"/>
+  <rect x="680" y="374" width="150" height="26" rx="4" fill="#fff" stroke="#2f7a3a"/>
+  <text x="755" y="392" text-anchor="middle">a 1</text>
+  <line x1="755" y1="400" x2="755" y2="414" class="line" marker-end="url(#arrow)"/>
+  <rect x="680" y="416" width="150" height="26" rx="4" fill="#fff" stroke="#2f7a3a"/>
+  <text x="755" y="434" text-anchor="middle">a 2</text>
+  <text x="840" y="414" class="small">100% wet</text>
+  <line x1="755" y1="442" x2="755" y2="470" class="line" marker-end="url(#arrow)"/>
+
+  <text x="610" y="490" class="small">outputs:</text>
+  <text x="610" y="508">back to the main bus</text>
+  <text x="610" y="524" class="param">[return level] [return to: pre | post]</text>
+  <text x="610" y="544">into the other send</text>
+  <text x="610" y="560" class="param">[a to send b]</text>
+
+  <text x="596" y="596" class="small">An empty send is muted. Post tap + pre return, or</text>
+  <text x="596" y="612" class="small">a to b + b to a, is a feedback loop: allowed,</text>
+  <text x="596" y="628" class="small">one block late, and held below full scale.</text>
+
+  <!-- sidechain and control -->
+  <rect x="30" y="772" width="900" height="110" rx="8" class="ctl"/>
+  <text x="46" y="796" class="h2">sidechain and control</text>
+  <text x="46" y="818" class="param">[sidechain: off | rack input | audio in | send a | send b | softcut] [sc gain]</text>
+  <text x="46" y="836">→ a key signal and its envelope, e.g. for a ducker</text>
+  <text x="46" y="856"><tspan class="param">[mod 1..4]</tspan> four 0..1 values, MIDI-mappable; <tspan font-weight="bold">tempo</tspan>: the norns clock</text>
+  <text x="46" y="874" class="small">Only effects that read these hear them; nothing else in the rack uses them.</text>
+</svg>
