@@ -9,6 +9,7 @@
 //   FxRack.postGroup
 //          the record synth: takes the main bus as the rack leaves it
 //          the direct synth: adds the private bus to the main bus
+//          the click, while there is one: heard, but in no take
 //
 // So a take holds what went through the rack and nothing of the tracks that
 // are only listened to. Play and record share one sample position, written to
@@ -37,6 +38,7 @@ FxTape {
 	var posBus, directBus, head, directSynth, playSynth, recSynth, recTracks;
 	var <speed = 1;                   // -2 to 2, never slower than a quarter
 	var vari = false;                 // is the play synth one that can change speed?
+	var clickSynth, <click = 0, beat = 24000, bar = 4, clickAmp = 0.25;   // beat: in frames
 	var slot = 0, dirty, responder, inputResponder, startResponder;
 
 	*initClass { jobs = List.new }
@@ -105,12 +107,14 @@ FxTape {
 
 		[1, 2].do { |n|
 			SynthDef(this.defName("fxTapeRec" ++ n, colour, vari), { |in, pos, frames, add = 0, gate = 1, fade = 0.01,
-				wait = 0, thresh = 0.01|
+				wait = 0, thresh = 0.01, count = 0|
 				var ph = In.ar(pos);
 				var env = EnvGen.ar(Env.asr(fade, 1, fade, \lin), gate, doneAction: if(vari) { 0 } { 2 }) * (ph < frames);
 				var step = if(vari) { In.ar(pos + 3) } { 1 };
 				var sig = In.ar(in, 2);
-				var run = max(1 - wait, SetResetFF.ar(FxTape.over(sig, thresh)));
+				// a count in is `count` samples long and ends the wait by itself
+				var counted = (count > 0) * (Sweep.ar(0, SampleRate.ir) >= count);
+				var run = max(1 - wait, SetResetFF.ar(max(FxTape.over(sig, thresh), counted)));
 				Out.ar(pos + 1, run * wait);
 				env = env * Slew.ar(run, 300, 300);
 				SendReply.kr(HPZ1.kr(A2K.kr(run)) * wait > 0, '/fxTapeStart', [0, A2K.kr(ph)]);
@@ -145,6 +149,30 @@ FxTape {
 				BufWr.ar((old * (1 - x[2])) + (new * x[2]), track, x[0] + i, 0);
 			};
 			FreeSelf.kr(A2K.kr(i) >= n);
+		}).send(server);
+
+		// Its sound is worked out from where the tape is, not triggered: so it
+		// is right after a jump, at any speed and backwards. Before that, while
+		// the tape stands, it counts in by its own clock.
+		SynthDef(\fxTapeClick, { |out, pos, on = 0, amp = 0.25, beat = 24000, bar = 4, count = 0, speed = 1, gate = 1|
+			var ph = In.ar(pos), step = In.ar(pos + 3), f = In.ar(pos + 2);
+			var back = (step < 0) + ((step.abs < 1e-6) * (speed < 0));
+			// the bus has no step while the tape runs at normal speed
+			var rate = step.abs + (step.abs < 1e-6);
+			// a slow tape stays on a place for up to four samples
+			var moving = (LagUD.ar(HPZ1.ar(ph).abs > 0, 0, 0.0005) > 0.01) * on;
+			var t = Sweep.ar(0, SampleRate.ir), counting = t < count;
+			var last = (ph / beat).floor;
+			var into = ph - (last * beat) + f;
+			var length = beat / speed.abs, number = (t / length).floor;
+			var tick = { |since, n|
+				var s = since.max(0) / SampleRate.ir;
+				SinOsc.ar(0, (2pi * s * Select.ar((n % bar) < 0.5, [K2A.ar(1000), K2A.ar(1600)])).wrap(0, 2pi))
+					* (1 - (s / 0.03)).max(0).squared
+			};
+			var sig = (tick.(t - (number * length), number) * counting)
+				+ (tick.(((into * (1 - back)) + ((beat - into) * back)) / rate, last + back) * moving * (1 - counting));
+			Out.ar(out, (sig * amp * EnvGen.kr(Env.asr(0.002, 1, 0.005), gate, doneAction: 2)) ! 2);
 		}).send(server);
 
 		// It also meters what a take would hold, before the direct tracks join:
@@ -402,7 +430,8 @@ FxTape {
 	// thresh: stand still until the main bus is louder than this
 	// from: the speed at which the tape plays already; the new synth goes on
 	// from the very place
-	play { |seconds, thresh, from|
+	// count: samples of click before a take
+	play { |seconds, thresh, from, count = 0|
 		var start, old = playSynth, oldBus = this.slotBus;
 		if(bufs.isNil) { ^this };
 		start = (seconds !? { (seconds * server.sampleRate).round } ? position).clip(0, frames - 1);
@@ -424,8 +453,38 @@ FxTape {
 				\level, levels, \pan, pans,
 				\wait, thresh.notNil.binaryValue
 			] ++ this.routes ++ tone.asPairs, head, \addToTail);
+			this.stopClick;
+			if(click > 0 or: { count > 0 }) { this.startClick(count) };
 		});
 		if(thresh.isNil) { playing = true; this.event(\playing, 1) };
+	}
+
+	startClick { |count = 0|
+		clickSynth = Synth.new(\fxTapeClick, [
+			\out, FxRack.mainBus, \pos, this.slotBus, \on, click, \amp, clickAmp,
+			\beat, beat, \bar, bar, \count, count, \speed, speed
+		], FxRack.postGroup, \addToTail);
+	}
+
+	stopClick {
+		clickSynth !? { clickSynth.set(\gate, 0) };
+		clickSynth = nil;
+	}
+
+	// The beat of what is on the tape, for the click and counting in.
+	setTempo { |bpm, beats|
+		beat = 60 / bpm.clip(10, 400) * server.sampleRate;
+		bar = beats.max(1);
+		clickSynth !? { clickSynth.set(\beat, beat, \bar, bar) };
+	}
+
+	// on: also while the tape runs, not only when counting in
+	setClick { |on, amp|
+		click = on.asInteger.clip(0, 1);
+		clickAmp = amp;
+		if(clickSynth.notNil) { clickSynth.set(\on, click, \amp, clickAmp) } {
+			if(playing and: { click > 0 }) { this.startClick };
+		};
 	}
 
 	slotBus { ^posBus.index + (slot * 4) }
@@ -443,6 +502,7 @@ FxTape {
 
 	stop {
 		this.punchOut;
+		this.stopClick;
 		playSynth !? { playSynth.set(\gate, 0) };
 		playSynth = nil;
 		if(playing) { playing = false; this.event(\playing, 0) };
@@ -450,23 +510,26 @@ FxTape {
 
 	// Record onto the armed tracks from here; stopped, the tape starts, at
 	// `seconds` if given. With a threshold the take waits for a signal louder
-	// than that, and a stopped tape waits with it.
-	record { |seconds, thresh|
+	// than that, and a stopped tape waits with it. With `count` a stopped tape
+	// waits for that many beats of click instead.
+	record { |seconds, thresh, count = 0|
 		var synth;
 		if(bufs.isNil or: { recording } or: { waiting }) { ^this };
 		if(armed.isEmpty) { ^this.event(\note, "no track armed") };
 		if(editing or: { recSynth.notNil } or: { dirty.any { |t| armed.includes(t) } }) {
 			^this.event(\note, "still saving");
 		};
+		count = if(playing) { 0 } { (count * beat / speed.abs).round };
+		if(count > 0) { thresh = 1e9 };
 		server.makeBundle(nil, {
-			if(playing.not) { this.play(seconds, thresh) };
+			if(playing.not) { this.play(seconds, thresh, count: count) };
 			recTracks = armed;
 			recording = thresh.isNil;
 			waiting = thresh.notNil;
 			synth = Synth.new(this.class.defName("fxTapeRec" ++ recTracks.size, colour, vari), [
 				\in, FxRack.mainBus, \pos, this.slotBus, \frames, frames,
 				\bufs, recTracks.collect { |t| bufs[t - 1].bufnum }, \add, this.adding, \fade, punch,
-				\wait, thresh.notNil.binaryValue, \thresh, thresh ? 1
+				\wait, thresh.notNil.binaryValue, \thresh, thresh ? 1, \count, count
 			] ++ tone.asPairs, directSynth, \addBefore);
 			this.reroute;
 		});
@@ -499,6 +562,7 @@ FxTape {
 		waiting = false;
 		recSynth !? { recSynth.set(\gate, 0) };
 		if(playing.not) {
+			this.stopClick;
 			playSynth !? { playSynth.set(\gate, 0) };
 			playSynth = nil;
 		};
@@ -754,6 +818,7 @@ FxTape {
 		this.stop;
 		this.class.job {
 			this.finish;
+			this.stopClick;
 			clip.do(_.free);
 			responder.free;
 			inputResponder.free;

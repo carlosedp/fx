@@ -41,7 +41,8 @@ end
 local menu = nil -- the selected row while it is open
 local on = "tracks" -- where E3 is: "tape", "tracks" or "edit"
 
-local calibrating = false -- the menu shows the calibration
+local sub = nil -- the menu shows this part of it: "calibrate" or "grid"
+local parent = nil -- the row it was opened from
 
 local function calibration_rows()
   local rows = {}
@@ -50,8 +51,20 @@ local function calibration_rows()
   return rows
 end
 
+local function open_sub(name) sub, parent, menu = name, menu, 1 end
+
 local function menu_rows()
-  if calibrating then return calibration_rows() end
+  if sub == "calibrate" then return calibration_rows() end
+  if sub == "grid" then
+    return {
+      { "grid", id = "fxh_tape_grid" },
+      { "tempo", id = "fxh_tape_tempo" },
+      { "beats per bar", id = "fxh_tape_bar" },
+      { "count in", id = "fxh_tape_count" },
+      { "click", id = "fxh_tape_click" },
+      { "click level", id = "fxh_tape_click_level" },
+    }
+  end
   local rows = {
     { "load tape...", Tape.choose },
     { "new tape...", Tape.ask_new },
@@ -62,7 +75,8 @@ local function menu_rows()
     for _, row in ipairs({
       { "machine", id = "fxh_tape_machine" },
       { "wear", id = coloured and "fxh_tape_wear" or nil, off = not coloured },
-      { "calibrate...", function() calibrating, menu = true, 1 end, stay = true, off = not coloured },
+      { "calibrate...", function() open_sub("calibrate") end, stay = true, off = not coloured },
+      { "grid...", function() open_sub("grid") end, stay = true },
       { "record mode", id = "fxh_tape_mode" },
       { "speed", id = "fxh_tape_speed" },
       { "reverse", id = "fxh_tape_reverse" },
@@ -87,8 +101,8 @@ end
 local function menu_key(n)
   local row = menu_rows()[menu]
   -- closed, the cursor is back on a track: K3 records again
-  if n == 2 and calibrating then
-    calibrating, menu = false, 6
+  if n == 2 and sub then
+    sub, menu = nil, parent
   elseif n == 2 then
     menu, on = nil, "tracks"
   elseif row.off then
@@ -139,9 +153,9 @@ local down = nil      -- K2, while it is held
 --- For tests: is the tape menu open?
 function Deck.in_menu() return menu ~= nil end
 
--- slow turns are fine, fast ones cover ground
-local function step(d, fine, coarse)
-  return d * (math.abs(d) > 1 and coarse or fine)
+-- a place on the tape, in what it is counted in
+local function place_text(at)
+  return Tape.has_grid() and Tape.beats_text(at) or clock_text(at)
 end
 
 function Deck.key(n, z)
@@ -203,14 +217,14 @@ function Deck.enc(n, d)
   if menu then menu_enc(n, d) return end
   Tape.note = nil
   if n == 1 then
-    Tape.turn_speed(step(d, 1, 2))
+    Tape.turn_speed(d * (math.abs(d) > 1 and 2 or 1))
     if Tape.recording or Tape.waiting then Tape.note = "speed changes after the take" end
   elseif n == 2 and alt() then
-    Tape.move_loop("start", step(d, 0.1, 0.5))
+    Tape.move_loop("start", d)
   elseif n == 2 then
-    Tape.locate(Tape.at + step(d, 0.25, 1))
+    Tape.locate(Tape.step(Tape.at, d, 0.25, 1))
   elseif n == 3 and alt() then
-    Tape.move_loop("end", step(d, 0.1, 0.5))
+    Tape.move_loop("end", d)
   elseif n == 3 then
     turn_target(d > 0 and 1 or -1)
   end
@@ -519,7 +533,7 @@ local function draw_keys()
   elseif on == "edit" then k2, k3 = "lift", "drop" end
   if not Tape.name then k2, k3 = "menu", "menu" end
   -- an open ring is a take that starts with a signal; it blinks while it waits
-  if k3 == "record" and Tape.threshold() and not Tape.recording then k3 = "wait" end
+  if k3 == "record" and (Tape.threshold() or Tape.waiting) and not Tape.recording then k3 = "wait" end
   local lit = k2 == "play" and Tape.playing or k2 == "lift" and Tape.selection() ~= nil or k2 == "loop" and params:get("fxh_tape_loop") == 2
   if k2 == "play" and Tape.speed() < 0 then k2 = "back" end
   draw_icon(k2, 13, lit and 15 or 5)
@@ -582,18 +596,18 @@ end
 function Deck.redraw()
   screen.level(8)
   screen.move(127, 7)
-  screen.text_right(clock_text(Tape.at))
+  screen.text_right(place_text(Tape.at))
   if menu then draw_menu() return end
 
   if Tape.note then
     draw_banner(Tape.note)
   elseif alt() and Tape.name then
     draw_banner("loop " .. params:string("fxh_tape_loop"),
-      clock_text(params:get("fxh_tape_loop_start")) .. " > " .. clock_text(params:get("fxh_tape_loop_end")))
+      place_text(params:get("fxh_tape_loop_start")) .. " > " .. place_text(params:get("fxh_tape_loop_end")))
   elseif on == "tape" then
     draw_banner(Tape.name, "K3 tape menu")
   elseif on == "edit" then
-    draw_banner("edit " .. params:string("fxh_tape_target"), clock_text(Tape.at))
+    draw_banner("edit " .. params:string("fxh_tape_target"), place_text(Tape.at))
   end
   -- beside the reels: the name, cut short, and what is out of the ordinary
   if on ~= "tape" then -- the banner has it whole
@@ -601,9 +615,9 @@ function Deck.redraw()
     screen.move(0, 18)
     screen.text(Tape.name and string.sub(Tape.name, 1, 7) or "no tape")
   end
-  local state = Tape.waiting and "armed" or Tape.busy and "saving" or Tape.name and not Tape.ready and "loading"
+  local state = Tape.waiting and (Tape.counting and "count" or "armed") or Tape.busy and "saving" or Tape.name and not Tape.ready and "loading"
     or Tape.speed() ~= 1 and util.round(Tape.speed() * 100) .. "%"
-    or params:get("fxh_tape_mode") == 2 and "add"
+    or params:get("fxh_tape_mode") == 1 and "replace"
   if state then
     screen.level(5)
     screen.move(127, 18)
@@ -636,6 +650,11 @@ function Deck.redraw()
   end
 
   if Tape.name then
+    if Tape.has_grid() then -- a mark per bar, or per so many that they stay apart
+      screen.level(4)
+      for _, at in ipairs(Tape.bars(LANE_W)) do screen.rect(lane_x(at), 63, 1, 1) end
+      screen.fill()
+    end
     if on == "edit" then draw_edit(target) end
     draw_loop()
     screen.level(15)
@@ -741,7 +760,7 @@ end
 
 --- For the script's cleanup.
 local function reset()
-  calibrating = false
+  sub, parent = nil, nil
   held, menu, on, down, peaks = false, nil, "tracks", nil, {}
 end
 

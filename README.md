@@ -304,8 +304,8 @@ pan, K2 where the track plays (direct, off, rack), K3 mute.
 - To print effects onto a track, set it to `rack` and record to that same
   track. To bounce, set 1 and 2 to `rack` and record to 3+4. Turn `in` and
   `file` down on MIX if they should not be on it.
-- Mode `replace` overwrites; `add` records on top of what is there. A track
-  that plays through the rack is always replaced.
+- Takes add to what is there; set `record mode` to `replace` to overwrite. A
+  track that plays through the rack is always replaced.
 - Lift takes the loop, if it is on, or else the recorded part under the head,
   off the chosen tracks. Drop puts it where the tape is, on any track or pair,
   or on another tape; dropping again repeats it. The menu can also copy
@@ -317,6 +317,12 @@ pan, K2 where the track plays (direct, off, rack), K3 mute.
   Saturation, the record side's bandwidth and the minidisc's coding stay on the
   tape; the rest is heard on playback and changes with the machine. All are
   kept with each tape.
+- `grid...` in the tape's menu puts the tape in time: with a grid of a bar, a
+  beat, a half or a quarter, moving, loop points and drops go from line to
+  line and places read as bar.beat.sixteenth. Tempo, grid and beats per bar
+  are kept with the tape, and with a grid norns' clock takes that tempo. A
+  take can be counted in for one or two bars, and a click can stay on; neither
+  is recorded.
 - The tape runs at 25 to 200% of normal speed, forwards or backwards, for
   playing and recording: a take made at half speed is an octave up at normal
   speed. Changes glide. A take keeps the speed it began with, and speed is not

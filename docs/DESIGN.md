@@ -495,6 +495,17 @@ norns, so the mod could offer it later.
   otherwise read what the record head has just replaced.
 - **The machines' speed setting changes the sound only**, like a tape format.
   How fast the tape moves is the transport's `speed`.
+- **The tempo is the tape's**, not norns': what is recorded does not change
+  with the clock. With a grid the tape's tempo is handed to norns, so that the
+  effects agree, but never the other way round.
+- **Grid lines are worked out from the start of the tape**, not added up, and
+  loop points are kept unrounded, so nothing drifts. The grid is Lua's; SC
+  knows only the beat, for the click.
+- **The click is a function of the position**, not a row of triggers: right
+  after a jump, round a loop, at any speed and backwards. It runs after the
+  record synth, and so is in no take. Counting in is timed in the record synth,
+  through the same gate as starting on a signal, so it is exact to a block.
+- **Takes add by default**: a take never destroys, and a loop builds up.
 - **Speed and reverse** have synth versions of their own (`...Vari`), used
   when the speed is not 1. At normal speed positions stay whole, and playing,
   recording and printing in place stay sample exact and cheap. Changing speed

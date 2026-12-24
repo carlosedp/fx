@@ -46,6 +46,7 @@ local before = nil     -- spans of the last take's tracks before it, for undo
 local take_at = nil    -- how far the running take has been drawn
 local seek_clock = nil
 local doomed = nil     -- a tape to delete once SC has let go of it
+local GRIDS = { 0, 4, 1, 1 / 2, 1 / 4 } -- in beats; the second is a bar
 local SLOWEST = 25     -- percent of normal speed
 local loading = false  -- the mix is being set from tape.lua
 local sent = {}        -- the machine's controls as SC has them
@@ -176,6 +177,7 @@ function Tape.save_mix()
     wear = params:get("fxh_tape_wear"),
     calibration = {},
   }
+  for _, key in ipairs({ "grid", "tempo", "bar" }) do t[key] = params:get("fxh_tape_" .. key) end
   for _, c in ipairs(Machines.calibration) do t.calibration[c[1]] = params:get("fxh_tape_cal_" .. c[1]) end
   for i = 1, TRACKS do
     t.returns[i] = params:get("fxh_tape_return_" .. i)
@@ -219,6 +221,73 @@ local function apply(id, v)
   params:lookup_param(id):bang()
 end
 
+----------------------------------------------------------------------------
+-- the grid: the beat of what is on the tape, counted from its start
+
+local function beat() return 60 / params:get("fxh_tape_tempo") end
+
+local function grid()
+  local v = params:get("fxh_tape_grid")
+  if v == 1 then return end
+  return beat() * (v == 2 and params:get("fxh_tape_bar") or GRIDS[v])
+end
+
+--- Is there a grid?
+function Tape.has_grid() return params:get("fxh_tape_grid") > 1 end
+
+-- the line n lines on from a place, or back; between lines the next one is
+-- the first. Lines are worked out from the start each time and do not drift.
+local function line(at, n, unit)
+  unit = unit or grid()
+  local k = at / unit
+  if n > 0 then return (math.floor(k + 0.001) + n) * unit end
+  return (math.ceil(k - 0.001) + n) * unit
+end
+
+-- the nearest line on the tape, or the place itself without a grid
+local function snap(at, unit)
+  unit = unit or grid()
+  if not unit then return at end
+  return math.max(0, math.min(util.round(at / unit), math.floor(Tape.length / unit + 0.001)) * unit)
+end
+
+--- The place that n clicks of an encoder lead to: lines of the grid, or else
+-- steps of `fine` seconds, or `coarse` ones on a fast turn.
+function Tape.step(at, n, fine, coarse)
+  if grid() then return line(at, n) end
+  return at + n * (math.abs(n) > 1 and coarse or fine)
+end
+
+--- A place as bar, beat and sixteenth.
+function Tape.beats_text(at)
+  local b, bar = at / beat() + 0.002, params:get("fxh_tape_bar")
+  return string.format("%d.%d.%d", b // bar + 1, b // 1 % bar + 1, b % 1 * 4 // 1 + 1)
+end
+
+--- Bars that can be told apart when `width` pixels show the whole tape: their
+-- places in seconds.
+function Tape.bars(width)
+  local unit = beat() * params:get("fxh_tape_bar")
+  while unit / Tape.length * width < 4 do unit = unit * 2 end
+  local out = {}
+  for k = 0, math.floor(Tape.length / unit) do table.insert(out, k * unit) end
+  return out
+end
+
+-- With a grid, norns runs at the tape's tempo, and with it the effects that
+-- follow the tempo. Not against a clock from elsewhere.
+local function send_tempo()
+  if loading then return end
+  engine.tape_tempo(params:get("fxh_tape_tempo"), params:get("fxh_tape_bar"))
+  if Tape.has_grid() and exists("clock_tempo") and params:string("clock_source") == "internal" then
+    params:set("clock_tempo", params:get("fxh_tape_tempo"))
+  end
+end
+
+local function send_click()
+  engine.tape_click(params:get("fxh_tape_click") - 1, util.dbamp(params:get("fxh_tape_click_level")))
+end
+
 local function load_mix(t)
   loading = true
   for i = 1, TRACKS do
@@ -234,12 +303,17 @@ local function load_mix(t)
       local p = params:lookup_param("fxh_tape_cal_" .. c[1])
       if t.calibration and t.calibration[c[1]] then p:set(t.calibration[c[1]], true) else p:set_default() end
     end
+    params:set("fxh_tape_grid", t.grid or 1, true)
+    params:set("fxh_tape_bar", t.bar or 4, true)
   end
+  -- without a tempo of its own a tape starts out with that of norns
+  params:set("fxh_tape_tempo", t.tempo or util.round(clock.get_tempo(), 0.1), true)
   params:set("fxh_tape_loop", t.loop or 1, true)
   params:set("fxh_tape_loop_start", t.loop_start or 0, true)
   params:set("fxh_tape_loop_end", t.loop_end or t.length, true)
   loading = false
   send_tone()
+  send_tempo()
 end
 
 ----------------------------------------------------------------------------
@@ -380,7 +454,7 @@ end
 function Tape.toggle() if Tape.playing then Tape.stop() else Tape.play() end end
 
 function Tape.record(on)
-  if not on then engine.tape_rec(0, 0, 0) return end
+  if not on then engine.tape_rec(0, 0, 0, 0) return end
   if not ready_to_start() then return end
   local target = Tape.target()
   -- a stereo take is heard as it was recorded
@@ -388,7 +462,14 @@ function Tape.record(on)
     params:set("fxh_tape_pan_" .. target[1], -1)
     params:set("fxh_tape_pan_" .. target[2], 1)
   end
-  engine.tape_rec(1, Tape.at, Tape.threshold() or 0)
+  -- counted in, a take begins on a beat
+  local count = 0
+  if not Tape.playing and not Tape.threshold() then
+    count = (params:get("fxh_tape_count") - 1) * params:get("fxh_tape_bar")
+    if count > 0 then Tape.at = math.min(snap(Tape.at, beat()), Tape.length - 0.01) end
+  end
+  Tape.counting = count > 0
+  engine.tape_rec(1, Tape.at, Tape.threshold() or 0, count)
 end
 
 --- Go to a position. While the tape plays SC is asked once the encoder has
@@ -491,7 +572,8 @@ function Tape.lift(copy)
 end
 
 --- Put the clip where the tape is. A stopped tape moves to its end, so that
--- dropping again repeats it.
+-- dropping again repeats it: with a grid, to the first line after it, so that
+-- a take which ended a little early or late repeats in time.
 function Tape.drop()
   if not can_edit() then return end
   local clip, target = Tape.clip, Tape.target()
@@ -502,7 +584,7 @@ function Tape.drop()
     Tape.note = "clip is stereo: 1+2, 3+4"
     return
   end
-  local at = Tape.at
+  local at = math.min(snap(Tape.at), Tape.length - 0.01)
   local to = math.min(at + clip.length, Tape.length)
   keep_spans(target)
   for k, i in ipairs(target) do
@@ -514,17 +596,17 @@ function Tape.drop()
   end
   Tape.busy = true
   engine.tape_drop(target[1], target[2] or 0, at)
-  if not Tape.playing then Tape.locate(to) end
+  if not Tape.playing then Tape.locate(grid() and line(to - 0.03, 1) or to) end
 end
 
---- Move a loop point by d seconds; the two keep a little apart.
-function Tape.move_loop(point, d)
+--- Move a loop point by n clicks of an encoder; the two keep a little apart.
+function Tape.move_loop(point, n)
   if not Tape.name then return end
   local from, to = params:get("fxh_tape_loop_start"), params:get("fxh_tape_loop_end")
   if point == "start" then
-    params:set("fxh_tape_loop_start", util.clamp(from + d, 0, math.max(0, to - 0.1)))
+    params:set("fxh_tape_loop_start", util.clamp(Tape.step(from, n, 0.1, 0.5), 0, math.max(0, to - 0.1)))
   else
-    params:set("fxh_tape_loop_end", util.clamp(to + d, from + 0.1, Tape.length))
+    params:set("fxh_tape_loop_end", util.clamp(Tape.step(to, n, 0.1, 0.5), from + 0.1, Tape.length))
   end
 end
 
@@ -532,7 +614,7 @@ end
 -- whole rest of the tape with it.
 function Tape.loop_here(point)
   if not Tape.name then return end
-  local at = Tape.at
+  local at = snap(Tape.at)
   if point == "start" then
     at = math.min(at, Tape.length - 0.1)
     if params:get("fxh_tape_loop_end") < at + 0.1 then params:set("fxh_tape_loop_end", Tape.length) end
@@ -592,6 +674,7 @@ local events = {
   end,
   waiting = function(a)
     Tape.waiting = a[1] == 1
+    if not Tape.waiting then Tape.counting = false end
     send_speed()
     show()
   end,
@@ -698,8 +781,9 @@ local function toggle(id, name, fn)
 end
 
 function Tape.add_params()
-  local seconds = controlspec.new(0, LENGTHS[#LENGTHS], 'lin', 0.01, 0, "s", 0.1 / LENGTHS[#LENGTHS])
-  params:add_group("fxh_tape", "tape", 27 + #Machines.calibration + TRACKS * 4)
+  local seconds = controlspec.new(0, LENGTHS[#LENGTHS], 'lin', 0, 0, "s", 0.1 / LENGTHS[#LENGTHS])
+  local function seconds_text(p) return string.format("%.2f s", p:get()) end
+  params:add_group("fxh_tape", "tape", 33 + #Machines.calibration + TRACKS * 4)
   trigger("fxh_tape_choose", "load tape...", Tape.choose)
   trigger("fxh_tape_new", "new tape...", Tape.ask_new)
   params:add_option("fxh_tape_length", "new tape length", { "1 min", "3 min", "5:49" }, 2)
@@ -717,7 +801,7 @@ function Tape.add_params()
   trigger("fxh_tape_drop", "drop", Tape.drop)
   params:add_option("fxh_tape_target", "record to", TARGET_NAMES, 1)
   params:set_action("fxh_tape_target", function(v) engine.tape_arm(TARGETS[v][1], TARGETS[v][2] or 0) end)
-  params:add_option("fxh_tape_mode", "record mode", { "replace", "add" }, 1)
+  params:add_option("fxh_tape_mode", "record mode", { "replace", "add" }, 2)
   params:set_action("fxh_tape_mode", function(v) engine.tape_add(v - 1) end)
   params:add_control("fxh_tape_speed", "speed", controlspec.new(SLOWEST, 200, 'lin', 1, 100, "%", 1 / (200 - SLOWEST)))
   params:add_option("fxh_tape_reverse", "reverse", { "off", "on" }, 1)
@@ -727,9 +811,21 @@ function Tape.add_params()
   end
   params:add_option("fxh_tape_start", "take starts", { "at once", "on signal" }, 1)
   params:add_control("fxh_tape_threshold", "signal level", controlspec.new(-60, 0, 'lin', 1, -40, "dB", 1 / 60))
+  params:add_option("fxh_tape_grid", "grid", { "off", "bar", "beat", "1/2 beat", "1/4 beat" }, 1)
+  params:add_control("fxh_tape_tempo", "tape tempo", controlspec.new(30, 300, 'lin', 0.1, 120, "bpm", 1 / 270))
+  params:add_number("fxh_tape_bar", "beats per bar", 1, 12, 4)
+  for _, id in ipairs({ "fxh_tape_grid", "fxh_tape_tempo", "fxh_tape_bar" }) do
+    params:set_action(id, send_tempo)
+    params:set_save(id, false) -- kept with the tape
+  end
+  params:add_option("fxh_tape_count", "count in", { "off", "1 bar", "2 bars" }, 1)
+  params:add_option("fxh_tape_click", "click", { "off", "on" }, 1)
+  params:add_control("fxh_tape_click_level", "click level", controlspec.new(-40, 0, 'lin', 1, -12, "dB", 1 / 40))
+  params:set_action("fxh_tape_click", send_click)
+  params:set_action("fxh_tape_click_level", send_click)
   params:add_option("fxh_tape_loop", "loop", { "off", "on" }, 1)
-  params:add_control("fxh_tape_loop_start", "loop start", seconds)
-  params:add_control("fxh_tape_loop_end", "loop end", seconds)
+  params:add_control("fxh_tape_loop_start", "loop start", seconds, seconds_text)
+  params:add_control("fxh_tape_loop_end", "loop end", seconds, seconds_text)
   trigger("fxh_tape_loop_in", "loop starts here", function() Tape.loop_here("start") end)
   trigger("fxh_tape_loop_out", "loop ends here", function() Tape.loop_here("end") end)
   -- from here on what is kept with the tape, not in a PSET
@@ -784,6 +880,8 @@ function Tape.start(redraw)
   params:lookup_param("fxh_tape_target"):bang()
   params:lookup_param("fxh_tape_mode"):bang()
   send_speed()
+  send_tempo()
+  send_click()
   local name = Tape.clean(params:get("fxh_tape_name"))
   if name and util.file_exists(dir_of(name)) then Tape.open(name) end
 end
@@ -801,6 +899,7 @@ function Tape.reset()
   Tape.name, Tape.length, Tape.at, Tape.note = nil, 0, 0, nil
   Tape.ready, Tape.playing, Tape.recording = false, false, false
   Tape.busy, Tape.can_undo, Tape.choosing, Tape.waiting = false, false, false, false
+  Tape.counting = false
   Tape.level, Tape.input = { 0, 0, 0, 0 }, { 0, 0, 0 }
   Tape.redraw = function() end
 end

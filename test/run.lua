@@ -1248,8 +1248,8 @@ local function menu(row)
   if Tape.name then enc(3, -1) for _ = 1, 6 do enc(3, -1) end end
   tap(3)
   local opened = TapeView.deck.in_menu()
-  local order = { "load", "new", "length", "machine", "wear", "calibrate", "mode", "speed", "reverse", "starts", "level", "loop in", "loop out", "track", "copy", "erase", "rename", "delete" }
-  for _ = 1, 18 do enc(2, -1) end
+  local order = { "load", "new", "length", "machine", "wear", "calibrate", "grid", "mode", "speed", "reverse", "starts", "level", "loop in", "loop out", "track", "copy", "erase", "rename", "delete" }
+  for _ = 1, 19 do enc(2, -1) end
   for _, name in ipairs(order) do
     if name == row then break end
     enc(2, 1)
@@ -1439,8 +1439,8 @@ tap(3)
 check("nor to drop yet", not engine_called("tape_drop") and Tape.note == "nothing lifted yet")
 Tape.at = 35
 tap(2)
-check("K2 lifts the part under the head", engine_called("tape_lift", 1) and engine_calls[1][4] == 30 and engine_calls[1][5] == 40
-  and spans(1) == "" and Tape.clip.length == 10)
+check("K2 lifts the part under the head", engine_called("tape_lift", 1) and near(engine_calls[1][4], 30) and near(engine_calls[1][5], 40)
+  and spans(1) == "" and near(Tape.clip.length, 10))
 tap(3)
 check("not dropped while SC still works", not engine_called("tape_drop"))
 from_sc("busy", 0) from_sc("undo", 1)
@@ -1448,7 +1448,7 @@ Tape.at = 5
 tap(3)
 from_sc("busy", 0) from_sc("undo", 1)
 check("K3 drops it at the head, which moves to its end", engine_called("tape_drop", 1) and spans(1) == "5-15"
-  and Tape.at == 15 and pcall(redraw))
+  and near(Tape.at, 15) and pcall(redraw))
 tap(3)
 from_sc("busy", 0) from_sc("undo", 1)
 check("and again repeats it", spans(1) == "5-25")
@@ -1476,6 +1476,8 @@ params:set("fxh_tape_loop_start", 30) params:set("fxh_tape_loop_end", 40)
 for _ = 1, 2 do enc(3, -1) end
 
 from_sc("playing", 1)
+check("takes add unless told otherwise", params:string("fxh_tape_mode") == "add")
+params:set("fxh_tape_mode", 1)
 menu("mode") enc(3, 1)
 check("E3 changes an option in the menu", params:string("fxh_tape_mode") == "add" and TapeView.deck.in_menu() and pcall(redraw))
 tap(3)
@@ -1538,6 +1540,75 @@ params:set("fxh_tape_loop_start", loop_was[1]) params:set("fxh_tape_loop_end", l
 menu("reverse") tap(3) tap(2)
 check("the menu has it too", Tape.speed() == 0.5)
 params:set("fxh_tape_speed", 100)
+
+-- the grid
+params:add_option("clock_source", "source", { "internal", "midi" }, 1)
+params:add_number("clock_tempo", "tempo", 1, 300, 120)
+engine_calls = {}
+menu("grid") tap(3)
+check("the grid has a menu of its own", TapeView.deck.in_menu() and params:get("fxh_tape_tempo") == 90)
+enc(3, 2) enc(2, 1)
+params:set("fxh_tape_tempo", 97)
+check("with a grid norns takes the tape's tempo", params:string("fxh_tape_grid") == "beat" and engine_called("tape_tempo", 97) and params:get("clock_tempo") == 97 and pcall(redraw))
+params:set("clock_source", 2)
+params:set("fxh_tape_tempo", 90)
+check("but not against a clock from elsewhere", params:get("clock_tempo") == 97 and engine_called("tape_tempo", 90))
+params:set("clock_source", 1)
+params:set("fxh_tape_tempo", 97)
+tap(2) tap(2)
+local b = 60 / 97
+Tape.at = 0.3
+enc(2, 1)
+check("E2 goes to the next line", near(Tape.at, b))
+enc(2, 1) enc(2, -1)
+check("from line to line", near(Tape.at, b))
+for _ = 1, 40 do enc(2, 1) end
+check("without drifting", math.abs(Tape.at - 41 * b) < 1e-9 and Tape.beats_text(Tape.at) == "11.2.1" and pcall(redraw))
+enc(2, 100)
+check("up to the end of the tape", near(Tape.at, 59.99))
+local loop_was = { params:get("fxh_tape_loop_start"), params:get("fxh_tape_loop_end") }
+Tape.at = 8 * b + 0.05
+Tape.loop_here("start")
+Tape.at = 12 * b - 0.05
+Tape.loop_here("end")
+check("loop points land on it, exactly", math.abs(params:get("fxh_tape_loop_start") - 8 * b) < 1e-6 and math.abs(params:get("fxh_tape_loop_end") - 12 * b) < 1e-6)
+key(1, 1) enc(3, 1) key(1, 0)
+check("and move along it", math.abs(params:get("fxh_tape_loop_end") - 13 * b) < 1e-6)
+params:set("fxh_tape_loop_start", loop_was[1]) params:set("fxh_tape_loop_end", loop_was[2])
+local spans_were, clip_was, target_was = { table.unpack(Tape.spans) }, Tape.clip, params:get("fxh_tape_target")
+params:set("fxh_tape_target", 1)
+Tape.clip = { length = 3.9 * b, spans = { { { 0, 3.9 * b } } } }
+Tape.at = 4 * b + 0.04
+engine_calls = {}
+Tape.drop()
+local dropped
+for _, c in ipairs(engine_calls) do if c[1] == "tape_drop" then dropped = c[4] end end
+check("a clip drops on a line, and again on the first one after it", near(dropped, 4 * b) and near(Tape.at, 8 * b))
+Tape.busy = false
+Tape.spans, Tape.clip = spans_were, clip_was
+params:set("fxh_tape_target", target_was)
+params:set("fxh_tape_count", 2)
+params:set("fxh_tape_bar", 3)
+Tape.at = 2 * b + 0.02
+engine_calls = {}
+Tape.record(true)
+local call = engine_calls[#engine_calls]
+check("a take is counted in, from a beat", call[1] == "tape_rec" and near(call[3], 2 * b) and call[5] == 3)
+from_sc("waiting", 1)
+check("which shows", Tape.counting and pcall(redraw))
+from_sc("waiting", 0)
+params:set("fxh_tape_start", 2)
+Tape.record(true)
+check("but not when it waits for a signal", engine_calls[#engine_calls][5] == 0 and not Tape.counting)
+params:set("fxh_tape_start", 1)
+from_sc("playing", 1)
+Tape.record(true)
+check("nor when the tape runs", engine_calls[#engine_calls][5] == 0)
+from_sc("playing", 0)
+engine_calls = {}
+params:set("fxh_tape_click", 2)
+check("the click can stay on", engine_called("tape_click", 1))
+params:set("fxh_tape_click", 1) params:set("fxh_tape_count", 1)
 
 -- machines
 local function tone(key)
@@ -1622,6 +1693,7 @@ picked = "one  1:00"
 menu("load") tap(3)
 check("each tape brings its mix, loop and parts back", Tape.name == "one" and params:string("fxh_tape_return_2") == "rack"
   and params:string("fxh_tape_machine") == "cassette" and near(params:get("fxh_tape_wear"), 40) and params:get("fxh_tape_cal_speed") == 1
+  and params:string("fxh_tape_grid") == "beat" and params:get("fxh_tape_tempo") == 97 and params:get("fxh_tape_bar") == 3
   and params:get("fxh_tape_pan_4") == 1 and near(params:get("fxh_tape_loop_start"), 30) and spans(1) == "30-40")
 from_sc("ready", 1, tapes .. "one/")
 typed = "two"

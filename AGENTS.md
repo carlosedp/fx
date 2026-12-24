@@ -11,7 +11,8 @@ behaviour in `README.md`; this file is only what you need to resume work.
 ## What this is
 
 A norns mod: a rack of SuperCollider effects (serial inserts and two send
-chains) that works with any script. This is v2, a rewrite; it is on `main`, merged from `tape-machine`.
+chains) that works with any script. This is v2, a rewrite; it is on `main`.
+Work on the tape goes on in `tempo-grid`.
 It targets norns 3.x and replaces v1 in `dust/code/fx`. On older versions
 (no `audio.port_connect`) only softcut routing is skipped; keep it that way.
 
@@ -123,8 +124,9 @@ Smaller open items:
   tape, when it began away from 0 with the tape stopped: the lanes were drawn
   from a false first position. The audio is right; only `spans` is not.
 - Compared with the OP-1 field's tape (its manual, for the user on
-  2026-12-24), ours has no split, join or slide,
-  tempo grid, jump and count-in, or chop and break.
+  2026-12-24), ours has no split, join or slide, and no chop or break. Punching
+  in and out on the grid while the tape runs is not there either: K3 acts at
+  once.
 - A `clock.resume` "thread expected" error was seen once on a script load,
   and again on 2026-12-19 (once in a session, three times as norns-main was
   stopped for a restart). Cause not looked into. Leave core unpatched.

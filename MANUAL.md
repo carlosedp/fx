@@ -292,6 +292,31 @@ dropped, so pressing K3 again repeats it. The clip can go on another tape, and
 one track's clip can fill a pair. To copy without lifting use `copy to clip`
 in the tape menu. K1 + K3 takes back a lift or a drop.
 
+**Playing in time.** `grid...` in the tape menu:
+
+| row | does |
+| --- | ---- |
+| grid | off, or lines every bar, beat, half or quarter beat |
+| tempo | the tape's, kept with it; a new tape takes that of norns |
+| beats per bar | 1 to 12 |
+| count in | one or two bars of click before a take from a stopped tape |
+| click | also while the tape runs |
+| click level | for both |
+
+With a grid E2 and the loop points move from line to line, and the time at the
+top reads as bar, beat and sixteenth. Small marks under the lanes are the
+bars. A drop lands on the nearest line, and the tape then moves to the first
+line after the clip: a take that ended a little early still repeats in time.
+
+To build a loop: set the grid to `bar`, `count in` to `1 bar`, and place the loop
+points with K1 + E2 and K1 + E3. Turn the loop on with K1 + K2, press K3 and
+play. Every pass adds a layer.
+
+The count and the click are never recorded. The click follows the tape, so at
+half speed it is half as fast. With a grid, the tape's tempo is also set as
+norns' own, for effects that follow it, unless norns follows an outside clock.
+Changing the tempo moves the lines, not what is recorded.
+
 **Speed and reverse.** Hold K1 and turn E1: down to 25%, then backwards, up to
 200% either way, with a stop at 100%. Whatever is not normal shows at the
 right of the reels, and the play icon points the way the tape runs. The pitch
@@ -362,8 +387,9 @@ brings the dry track back.
 and record to `3+4`. Turn `in` and `file` down on MIX first, or they will be
 on it too.
 
-A single track records in mono, a pair in stereo. `replace` overwrites,
-`add` records on top; a track playing through the rack is always replaced.
+A single track records in mono, a pair in stereo. Takes add to
+what is on the track, so a loop builds up layers; set `record mode` to
+`replace` to overwrite. A track playing through the rack is always replaced.
 Moving the position is blocked while recording. Tapes of 1, 3 or 5:49 minutes
 are held in memory and saved after each take to `dust/audio/fx/tapes`.
 Params to map to MIDI are in PARAMETERS > EDIT > tape.

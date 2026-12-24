@@ -499,6 +499,76 @@ fork { try {
 	};
 	tape.speed = 1;
 
+	// click and count in: 0.15 s to the beat, 3 to the bar
+	src.set(\gate, 0);
+	settle.();
+	tape.erase([1, 2]);
+	settle.();
+	tape.setTempo(400, 3);
+	tape.setClick(0, 0.5);
+	capBuf = Buffer.alloc(s, 96000, 2);
+	s.sync;
+	// where clicks begin in what is heard: loud after 50 ms of silence
+	first = { |arr| var out = List.new, quiet = 0; arr.do { |v, i| if(v.abs > 0.01) { if(quiet > 2400) { out.add(i) }; quiet = 0 } { quiet = quiet + 1 } }; out };
+	tape.arm([1]);
+	cap = Synth(\tapeCap, [\buf, capBuf], RootNode(s), \addToTail);
+	s.sync;
+	tape.record(0.3, nil, 3);
+	check.("counting in, the tape stands still", tape.waiting and: { tape.playing.not });
+	0.2.wait;
+	src = Synth(\tapeSrc, [\amp, 0.2, \freq, 330], FxRack.group, \addBefore);
+	0.6.wait;
+	x = tape.recording;
+	tape.stop;
+	src.set(\gate, 0);
+	settle.();
+	d = track.(1);
+	y = d.detectIndex { |v| v.abs > 0.0001 };
+	check.("then the take runs from where it stood (from %)".format(y), x and: { (y - 14400).abs < 300 } and: { peak.(d, 0, 14300) == 0 });
+	cap.free;
+	[1, 2, 3, 4].do { |t| tape.setTrack(t, \return, 0) };
+	// the click on, and nothing else to hear; from a bar's first beat
+	tape.erase([1]);
+	settle.();
+	0.5.wait;
+	capBuf.zero;
+	tape.setClick(1, 0.5);
+	s.sync;
+	cap = Synth(\tapeCap, [\buf, capBuf], RootNode(s), \addToTail);
+	s.sync;
+	0.06.wait;
+	tape.record(0.45, nil, 3);
+	1.1.wait;
+	tape.stop;
+	settle.();
+	check.("the click is in no take (peak %)".format(peak.(track.(1))), peak.(track.(1)) == 0);
+	d = grab.(capBuf).clump(2).collect(_[0]);
+	x = first.(d);
+	y = x.differentiate.drop(1);
+	check.("count and click are one even beat (%)".format(y), (x.size >= 6) and: { y.every { |v| (v - 7200).abs < 200 } });
+	// the first of a bar is higher: count its ups
+	y = x.keep(6).collect { |i| var n = 0; (i..i + 480).do { |k| if((d[k] <= 0) and: { d[k + 1] > 0 }) { n = n + 1 } }; n };
+	check.("with every third one higher (%)".format(y), (y[0] > (y[1] + 3)) and: { y[3] > (y[4] + 3) } and: { y[0] == y[3] });
+	cap.free;
+	capBuf.zero;
+	s.sync;
+	0.3.wait;
+	tape.speed = -0.5;
+	cap = Synth(\tapeCap, [\buf, capBuf], RootNode(s), \addToTail);
+	s.sync;
+	0.06.wait;
+	tape.play(1.2);
+	1.3.wait;
+	tape.stop;
+	s.sync;
+	y = first.(grab.(capBuf).clump(2).collect(_[0])).differentiate.drop(1);
+	check.("at half speed backwards it takes twice as long (%)".format(y), (y.size >= 2) and: { y.every { |v| (v - 14400).abs < 200 } });
+	tape.speed = 1;
+	[1, 2, 3, 4].do { |t| tape.setTrack(t, \return, 2) };
+	tape.setClick(0, 0.5);
+	capBuf.free;
+	src = Synth(\tapeSrc, [\amp, 0.1, \freq, 330], FxRack.group, \addBefore);
+
 	tape.setLoop(1, 0.5, 0.8);
 	tape.play(0);
 	0.75.wait;
