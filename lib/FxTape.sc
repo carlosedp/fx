@@ -191,12 +191,14 @@ FxTape {
 		var busy = Trig1.ar(Dust.ar(\skips.kr(0)) * (1 - \still.kr(0)), 0.5);
 		var count = Latch.ar(LFNoise0.ar(20).range(1, \stuck.kr(3)).round, busy);
 		var t = Sweep.ar(busy, SampleRate.ir) - fade;
-		var inside = busy * (t >= 0) * (t < (count * frame));
+		// still: a track that is printed onto itself must be read as it is, also
+		// when that begins in the middle of a skip
+		var skipping = busy * (\still.kr(0) < 0.5);
+		var inside = skipping * (t >= 0) * (t < (count * frame));
 		// every jump is hidden in a short dip
 		var dip = ((t - t.round(frame)).abs / fade).min(1);
-		var near = busy * (t < (count * frame + fade));
-		// still: a track that is printed onto itself must be read where it is
-		var at = ph - (inside * ((t / frame).floor + 1) * frame * (\still.kr(0) < 0.5));
+		var near = skipping * (t < (count * frame + fade));
+		var at = ph - (inside * ((t / frame).floor + 1) * frame);
 		^bufs.collect { |b| BufRd.ar(1, b, at, 0, 1) } * (1 - (near * (1 - dip)));
 	}
 

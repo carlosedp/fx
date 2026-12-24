@@ -399,6 +399,9 @@ fork { try {
 	check.("a bad one skips (difference %) without clicks (step %, peak %, whole track %)".format(x.round(0.01), maxStep.(d).round(0.001),
 		peak.(d, 0, 19200).round(0.001), peak.(d).round(0.001)),
 		x > 0.1 and: { maxStep.(d) < 0.03 } and: { peak.(d, 0, 19200) < 0.22 });
+	// a skip is under way when the take begins
+	tape.setTone(\skips, 1000);
+	tape.setTone(\stuck, 8);
 	tape.arm([3]);
 	tape.play(0);
 	0.1.wait;
