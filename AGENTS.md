@@ -11,7 +11,7 @@ behaviour in `README.md`; this file is only what you need to resume work.
 ## What this is
 
 A norns mod: a rack of SuperCollider effects (serial inserts and two send
-chains) that works with any script. This is v2, a rewrite, on branch `v2`.
+chains) that works with any script. This is v2, a rewrite; it is on `main`, merged from `tape-machine`.
 It targets norns 3.x and replaces v1 in `dust/code/fx`. On older versions
 (no `audio.port_connect`) only softcut routing is skipped; keep it that way.
 
