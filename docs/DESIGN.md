@@ -458,6 +458,14 @@ norns, so the mod could offer it later.
   the main bus passes the threshold; a stopped tape's play synth is there
   already, standing still, and hears the bus one block later. Once open it
   stays open. Calling the wait off writes nothing and leaves undo alone.
+- **Lift and drop** copy between buffers off the audio thread, so a long clip
+  takes no longer than a short one to the ear. The seams, 256 samples outside
+  each end, are crossfaded by a synth first; the clip keeps that much of its
+  surroundings, so two drops in a row join without a gap. A drop always
+  replaces: adding would have to run through a synth in real time. The clip is
+  held in memory, not in a file, and outlives a change of tape.
+- **E3 passes tracks on its way** to the tape or to editing. The one it rested
+  on before that turn stays chosen.
 - **Input level**: the direct synth, which always runs, also meters the main
   bus just before the direct tracks join: exactly what a take would hold.
 - **K3 is record, except on the tape's name**, where it opens the menu. The

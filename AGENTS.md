@@ -123,12 +123,11 @@ exists outside the click test; one is needed to hear them.
 
 Smaller open items:
 
-- Starting a take on a signal (`take starts`, `signal level`) passes the tests
-  but has not run on a device: it was off.
+- Starting a take on a signal (`take starts`, `signal level`), and lift and
+  drop, pass the tests but have not run on a device: it was off.
 - Compared with the OP-1 field's tape (its manual, for the user on
-  2026-12-24), ours has no takes as objects (lift, drop, split, join, slide),
-  tape speed or reverse, tempo grid, jump and count-in, or chop and break. The
-  loop region could serve as the selection for lift and drop.
+  2026-12-24), ours has no split, join or slide,
+  tape speed or reverse, tempo grid, jump and count-in, or chop and break.
 - Tape, wanted by the user for later: K2 after a take stops the tape and
   returns to where the take began, so the next K2 plays it back. Now K2 plays
   on from where it stopped, and holding K2 goes to the start of the tape.

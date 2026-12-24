@@ -21,6 +21,7 @@
 // being saved when its script ends is complete before the next one opens it.
 FxTape {
 	classvar <maxFrames = 16777216;   // whole numbers in a 32 bit float: 5:49
+	classvar <seam = 256;   // samples of crossfade on each side of a dropped clip
 	classvar jobs, worker;
 	var <server, <dir, <bufs, <frames = 0;
 	var <levels, <pans, <returns;     // per track; returns: 0 off, 1 rack, 2 direct
@@ -29,6 +30,7 @@ FxTape {
 	var <playing = false, <recording = false, <position = 0;
 	var <waiting = false;             // armed: a take starts with the first sound
 	var <undoTracks;
+	var <clip, <clipFrames = 0, editing = false;   // clip: a buffer per track
 	var <>onEvent;                    // function of (event, value ...)
 	var <>fade = 0.02, <>punch = 0.01;
 	var posBus, directBus, head, directSynth, playSynth, recSynth, recTracks;
@@ -94,6 +96,21 @@ FxTape {
 				};
 			}).send(server);
 		};
+
+		// The two seams around a piece of tape that is replaced: from what is on
+		// the track into the clip, and back. The clip buffer has a seam's worth
+		// of its surroundings on both sides. Past its seam each side writes what
+		// belongs there anyway, so it does not matter in which block it ends.
+		SynthDef(\fxTapeSeam, { |track, clip, at, size, has = 1|
+			var i = Phasor.ar(0, 1, 0, 1e9), n = seam;
+			var up = (i / n).clip(0, 1);
+			[[at - n, 0, up], [at + size, n + size, 1 - up]].do { |x|
+				var old = BufRd.ar(1, track, x[0] + i, 0, 1);
+				var new = BufRd.ar(1, clip, x[1] + i, 0, 1) * has;
+				BufWr.ar((old * (1 - x[2])) + (new * x[2]), track, x[0] + i, 0);
+			};
+			FreeSelf.kr(A2K.kr(i) >= n);
+		}).send(server);
 
 		// It also meters what a take would hold, before the direct tracks join:
 		// left, right and, for a single track, the mean of both.
@@ -232,7 +249,7 @@ FxTape {
 		var synth;
 		if(bufs.isNil or: { recording } or: { waiting }) { ^this };
 		if(armed.isEmpty) { ^this.event(\note, "no track armed") };
-		if(recSynth.notNil or: { dirty.any { |t| armed.includes(t) } }) {
+		if(editing or: { recSynth.notNil } or: { dirty.any { |t| armed.includes(t) } }) {
 			^this.event(\note, "still saving");
 		};
 		server.makeBundle(nil, {
@@ -367,6 +384,85 @@ FxTape {
 		};
 	}
 
+	// Take a piece of one or two tracks into the clip, in seconds; cut leaves
+	// silence behind. The clip stays when another tape is opened.
+	lift { |tracks, from, to, cut = 1|
+		var at = (from * server.sampleRate).round.asInteger.clip(0, frames - 1);
+		var size = (to * server.sampleRate).round.asInteger.clip(at, frames) - at;
+		tracks = this.valid(tracks);
+		if(tracks.isEmpty or: { size < seam }) { ^this };
+		this.edit {
+			var old = clip;
+			var start = (at - seam).max(0);
+			clip = tracks.collect { Buffer.alloc(server, size + (seam * 2), 1) };
+			clipFrames = size;
+			server.sync;
+			tracks.do { |t, i|
+				bufs[t - 1].copyData(clip[i], start - at + seam, start, (at + size + seam).min(frames) - start);
+			};
+			old.do(_.free);
+			server.sync;
+			this.event(\clip, size / server.sampleRate, clip.size);
+			if(cut > 0) {
+				this.replace(tracks, at, size, false);
+				dirty = tracks;
+				this.save;
+			};
+		};
+	}
+
+	// Put the clip on tape. One track's clip fills both of a pair.
+	drop { |tracks, at|
+		tracks = this.valid(tracks);
+		at = (at * server.sampleRate).round.asInteger.clip(0, frames - 1);
+		if(clip.isNil or: { tracks.isEmpty }) { ^this };
+		if(clip.size > tracks.size) { ^this.event(\note, "clip is stereo: 1+2, 3+4") };
+		this.edit {
+			this.replace(tracks, at, clipFrames.min(frames - at), true);
+			dirty = tracks;
+			this.save;
+		};
+	}
+
+	// in the queue, with takes held off
+	edit { |f|
+		if(bufs.isNil or: { recording }) { ^this };
+		this.punchOut;
+		editing = true;
+		this.class.job {
+			this.settle;
+			this.save;
+			this.event(\busy, 1);
+			protect { if(bufs.notNil) { f.value } } {
+				editing = false;
+				this.event(\busy, 0);
+			};
+		};
+	}
+
+	// in a job: the seams first, as they need what is there, then the inside
+	replace { |tracks, at, size, useClip|
+		var left = tracks.size;
+		tracks.do { |t, i|
+			Synth.new(\fxTapeSeam, [
+				\track, bufs[t - 1], \clip, clip.wrapAt(i), \at, at, \size, size, \has, useClip.binaryValue
+			], head, \addToHead).onFree { left = left - 1 };
+		};
+		while { left > 0 } { 0.005.wait };
+		tracks.do { |t, i|
+			if(useClip) {
+				clip.wrapAt(i).copyData(bufs[t - 1], at, seam, size);
+			} {
+				// b_fill runs in the audio thread: a little at a time
+				(0, 16384 .. size - 1).do { |n|
+					server.sendMsg("/b_fill", bufs[t - 1].bufnum, at + n, (size - n).min(16384), 0);
+					server.sync;
+				};
+			};
+		};
+		server.sync;
+	}
+
 	// Move the tape to another directory, which must not exist.
 	rename { |argDir|
 		this.class.job {
@@ -434,6 +530,7 @@ FxTape {
 		this.stop;
 		this.class.job {
 			this.finish;
+			clip.do(_.free);
 			responder.free;
 			inputResponder.free;
 			startResponder.free;

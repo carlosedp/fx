@@ -273,6 +273,7 @@ again), through the **rack** like any other source, or not at all (**off**).
 | E3 | the track or pair to record; one step before track 1 is the tape itself |
 | K2 | play / stop; hold it to go back to the start |
 | K3 | record on / off; on the tape, its menu |
+| E3 one step past 3+4 | edit: K2 lifts, K3 drops |
 | K1 + E2, K1 + E3 | loop start, loop end |
 | K1 + K2 | loop on / off |
 | K1 + K3 | undo the last take; again to redo it |
@@ -301,6 +302,10 @@ pan, K2 where the track plays (direct, off, rack), K3 mute.
   `file` down on MIX if they should not be on it.
 - Mode `replace` overwrites; `add` records on top of what is there. A track
   that plays through the rack is always replaced.
+- Lift takes the loop, if it is on, or else the recorded part under the head,
+  off the chosen tracks. Drop puts it where the tape is, on any track or pair,
+  or on another tape; dropping again repeats it. The menu can also copy
+  without lifting. Undo takes back a lift or a drop.
 - A take can wait for a signal: set `take starts` to `on signal` in the tape's
   menu, and the level under it. K3 then arms (a blinking ring); the tape stands
   still until something louder comes out of the rack, or, if it is playing,

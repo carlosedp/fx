@@ -1248,8 +1248,8 @@ local function menu(row)
   if Tape.name then enc(3, -1) for _ = 1, 6 do enc(3, -1) end end
   tap(3)
   local opened = TapeView.deck.in_menu()
-  local order = { "load", "new", "length", "mode", "starts", "level", "loop in", "loop out", "erase", "rename", "delete" }
-  for _ = 1, 11 do enc(2, -1) end
+  local order = { "load", "new", "length", "mode", "starts", "level", "loop in", "loop out", "track", "copy", "erase", "rename", "delete" }
+  for _ = 1, 13 do enc(2, -1) end
   for _, name in ipairs(order) do
     if name == row then break end
     enc(2, 1)
@@ -1296,7 +1296,7 @@ check("K2 plays it, and SC reports the position", engine_called("tape_play", 0) 
   and Tape.at == 12.5 and Tape.level[1] == 0.5 and params:get("fxh_tape_play") == 1)
 run_clocks()
 check("a short K2 does not go back to the start", Tape.at == 12.5)
-for _ = 1, 9 do enc(3, 1) end
+for _ = 1, 5 do enc(3, 1) end
 check("E3 chooses the tracks to record", params:string("fxh_tape_target") == "3+4" and engine_called("tape_arm", 3))
 tap(3)
 check("K3 records, a pair panned as recorded", engine_called("tape_rec", 1)
@@ -1387,10 +1387,63 @@ check("that meet again", spans(1) == "30-40")
 from_sc("recording", 0)
 from_sc("undo", 1)
 menu("erase") tap(3)
-check("the menu erases the chosen track", engine_called("tape_erase", 1) and spans(1) == "" and spans(3) == "12.5-14")
+check("the menu erases the track that was chosen before E3 went to the tape", engine_called("tape_erase", 1) and spans(1) == "" and spans(3) == "12.5-14"
+  and params:get("fxh_tape_target") == 1)
 from_sc("undo", 1)
 Tape.undo()
 check("which undo brings back", spans(1) == "30-40")
+-- lift and drop
+from_sc("busy", 0)
+from_sc("playing", 0)
+params:set("fxh_tape_target", 1)
+params:set("fxh_tape_loop", 1)
+for _ = 1, 8 do enc(3, 1) end
+check("E3 past the last pair is for editing, the track still chosen", params:get("fxh_tape_target") == 1 and pcall(redraw))
+Tape.at = 5
+engine_calls = {}
+tap(2)
+check("with nothing under the head there is nothing to lift", not engine_called("tape_lift") and Tape.note ~= nil)
+tap(3)
+check("nor to drop yet", not engine_called("tape_drop") and Tape.note == "nothing lifted yet")
+Tape.at = 35
+tap(2)
+check("K2 lifts the part under the head", engine_called("tape_lift", 1) and engine_calls[1][4] == 30 and engine_calls[1][5] == 40
+  and spans(1) == "" and Tape.clip.length == 10)
+tap(3)
+check("not dropped while SC still works", not engine_called("tape_drop"))
+from_sc("busy", 0) from_sc("undo", 1)
+Tape.at = 5
+tap(3)
+from_sc("busy", 0) from_sc("undo", 1)
+check("K3 drops it at the head, which moves to its end", engine_called("tape_drop", 1) and spans(1) == "5-15"
+  and Tape.at == 15 and pcall(redraw))
+tap(3)
+from_sc("busy", 0) from_sc("undo", 1)
+check("and again repeats it", spans(1) == "5-25")
+key(1, 1) tap(3) key(1, 0)
+check("undo takes back one drop", spans(1) == "5-15")
+params:set("fxh_tape_loop_start", 8) params:set("fxh_tape_loop_end", 10) params:set("fxh_tape_loop", 2)
+tap(2)
+from_sc("busy", 0) from_sc("undo", 1)
+check("with the loop on, the loop is lifted", spans(1) == "5-8 10-15" and near(Tape.clip.length, 2))
+params:set("fxh_tape_target", 5)
+Tape.at = 59
+Tape.drop()
+from_sc("busy", 0) from_sc("undo", 1)
+check("a single clip fills a pair, up to the end of the tape", spans(2) == "59-60" and spans(1) == "5-8 10-15 59-60")
+Tape.at = 9
+Tape.lift(true)
+from_sc("busy", 0)
+check("a copy leaves the tape alone", #Tape.clip.spans == 2 and spans(2) == "59-60")
+params:set("fxh_tape_target", 1)
+Tape.drop()
+check("a stereo clip needs a pair", Tape.note:find("stereo") ~= nil)
+-- as before for what follows
+Tape.spans[1], Tape.spans[2] = { { 30, 40 } }, {}
+params:set("fxh_tape_loop_start", 30) params:set("fxh_tape_loop_end", 40)
+for _ = 1, 2 do enc(3, -1) end
+
+from_sc("playing", 1)
 menu("mode") enc(3, 1)
 check("E3 changes an option in the menu", params:string("fxh_tape_mode") == "add" and TapeView.deck.in_menu() and pcall(redraw))
 tap(3)

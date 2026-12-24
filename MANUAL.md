@@ -256,6 +256,7 @@ rack, and its tracks can go back in.
 | E3 | the track or pair to record; one step before track 1 is the tape itself |
 | K2 | play / stop; hold it to go back to the start |
 | K3 | record on / off; on the tape, its menu |
+| E3 one step past 3+4 | edit: K2 lifts, K3 drops |
 | K1 + E2, K1 + E3 | loop start, loop end |
 | K1 + K2 | loop on / off |
 | K1 + K3 | undo the last take; again to redo it |
@@ -279,6 +280,14 @@ the new sound is recorded.
 and press K3. E2 moves, K3 chooses (E3 changes an option), K2 closes. It loads,
 makes, renames and deletes tapes, erases the chosen track (K1 + K3 brings it
 back), sets the record mode, and puts a loop point where the tape is.
+
+**Lift and drop.** Choose the track or pair, then turn E3 one step past `3+4`.
+The bar over the lanes is what K2 lifts: the loop if it is on, otherwise the
+recorded part under the head. Move the tape and drop it with K3; the blinking
+line shows how far it will reach. The tape moves to the end of what was
+dropped, so pressing K3 again repeats it. The clip can go on another tape, and
+one track's clip can fill a pair. To copy without lifting use `copy to clip`
+in the tape menu. K1 + K3 takes back a lift or a drop.
 
 **Start on the first sound.** In the tape menu set `take starts` to `on
 signal`. The record icon becomes a ring. K3 arms the tape: the ring blinks and

@@ -29,6 +29,7 @@ local Tape = {
   can_undo = false,
   level = { 0, 0, 0, 0 },  -- what each track plays
   input = { 0, 0, 0 },     -- what a take would hold: left, right, their mean
+  clip = nil,      -- what was lifted: { length, spans = one list per track }
   spans = { {}, {}, {}, {} }, -- per track, the recorded parts: { from, to }
   muted = {},      -- track -> true
   note = nil,      -- a message on the page until the next input
@@ -85,14 +86,15 @@ function Tape.list()
   return out
 end
 
--- Would a tape of this length leave the device enough memory? There is no
--- swap on norns, so running out stops everything.
-local function fits(length)
+-- Would a tape of this length, or this many tracks of a clip, leave the device
+-- enough memory? There is no swap on norns, so running out stops everything.
+local function fits(length, clip_tracks)
   local f = io.open("/proc/meminfo")
   local free = f and tonumber(f:read("a"):match("MemAvailable:%s*(%d+)"))
   if f then f:close() end
   if not free then return true end
-  local function kb(seconds) return seconds * 48000 * 4 * TRACKS / 1024 end
+  local function kb(seconds, tracks) return seconds * 48000 * 4 * (tracks or TRACKS) / 1024 end
+  if clip_tracks then return free - kb(length, clip_tracks) >= RESERVE / 2 end
   if Tape.ready then free = free + kb(Tape.length) end -- given back first
   return free - kb(length) >= RESERVE
 end
@@ -113,6 +115,16 @@ local function add_span(list, from, to)
   end
   table.insert(out, { from, to })
   table.sort(out, function(a, b) return a[1] < b[1] end)
+  return out
+end
+
+-- the list without what lies between from and to
+local function cut_span(list, from, to)
+  local out = {}
+  for _, s in ipairs(list) do
+    if s[1] < from then table.insert(out, { s[1], math.min(s[2], from) }) end
+    if s[2] > to then table.insert(out, { math.max(s[1], to), s[2] }) end
+  end
   return out
 end
 
@@ -325,6 +337,90 @@ function Tape.erase()
   Tape.note = "erased " .. params:string("fxh_tape_target")
 end
 
+--- What lift would take, in seconds: the loop while it is on, otherwise the
+-- recorded part under the head on the chosen tracks. Nil if there is none.
+function Tape.selection()
+  if not Tape.name then return end
+  if params:get("fxh_tape_loop") == 2 then
+    return params:get("fxh_tape_loop_start"), math.min(params:get("fxh_tape_loop_end"), Tape.length)
+  end
+  local from, to
+  for _, i in ipairs(Tape.target()) do
+    for _, s in ipairs(Tape.spans[i]) do
+      if Tape.at >= s[1] and Tape.at < s[2] then
+        from, to = math.min(from or s[1], s[1]), math.max(to or s[2], s[2])
+      end
+    end
+  end
+  return from, to
+end
+
+local function can_edit()
+  if not loaded() then return false end
+  if Tape.recording or Tape.busy then
+    Tape.note = Tape.busy and "still saving" or "still recording"
+    return false
+  end
+  return true
+end
+
+--- Take the selection into the clip; unless it is a copy, off the tape.
+function Tape.lift(copy)
+  if not can_edit() then return end
+  local from, to = Tape.selection()
+  local target = Tape.target()
+  if not from then
+    Tape.note = "no recording at the head"
+    return
+  elseif not fits(to - from, #target) then
+    Tape.note = "not enough memory"
+    return
+  end
+  local clip = { length = to - from, spans = {} }
+  for k, i in ipairs(target) do
+    clip.spans[k] = {}
+    for _, s in ipairs(Tape.spans[i]) do
+      local a, b = math.max(s[1], from), math.min(s[2], to)
+      if b > a then table.insert(clip.spans[k], { a - from, b - from }) end
+    end
+  end
+  Tape.clip = clip
+  if not copy then
+    keep_spans(target)
+    for _, i in ipairs(target) do Tape.spans[i] = cut_span(Tape.spans[i], from, to) end
+  end
+  Tape.busy = true
+  engine.tape_lift(target[1], target[2] or 0, from, to, copy and 0 or 1)
+  Tape.note = copy and "copied" or "lifted"
+end
+
+--- Put the clip where the tape is. A stopped tape moves to its end, so that
+-- dropping again repeats it.
+function Tape.drop()
+  if not can_edit() then return end
+  local clip, target = Tape.clip, Tape.target()
+  if not clip then
+    Tape.note = "nothing lifted yet"
+    return
+  elseif #clip.spans > #target then
+    Tape.note = "clip is stereo: 1+2, 3+4"
+    return
+  end
+  local at = Tape.at
+  local to = math.min(at + clip.length, Tape.length)
+  keep_spans(target)
+  for k, i in ipairs(target) do
+    local list = cut_span(Tape.spans[i], at, to)
+    for _, s in ipairs(clip.spans[k] or clip.spans[1]) do
+      list = add_span(list, at + s[1], math.min(at + s[2], to))
+    end
+    Tape.spans[i] = list
+  end
+  Tape.busy = true
+  engine.tape_drop(target[1], target[2] or 0, at)
+  if not Tape.playing then Tape.locate(to) end
+end
+
 --- Move a loop point by d seconds; the two keep a little apart.
 function Tape.move_loop(point, d)
   if not Tape.name then return end
@@ -483,7 +579,7 @@ end
 
 function Tape.add_params()
   local seconds = controlspec.new(0, LENGTHS[#LENGTHS], 'lin', 0.01, 0, "s", 0.1 / LENGTHS[#LENGTHS])
-  params:add_group("fxh_tape", "tape", 20 + TRACKS * 4)
+  params:add_group("fxh_tape", "tape", 23 + TRACKS * 4)
   trigger("fxh_tape_choose", "load tape...", Tape.choose)
   trigger("fxh_tape_new", "new tape...", Tape.ask_new)
   params:add_option("fxh_tape_length", "new tape length", { "1 min", "3 min", "5:49" }, 2)
@@ -496,6 +592,9 @@ function Tape.add_params()
   trigger("fxh_tape_rewind", "back to start", function() Tape.locate(0) end)
   trigger("fxh_tape_undo", "undo / redo take", Tape.undo)
   trigger("fxh_tape_erase", "erase track", Tape.erase)
+  trigger("fxh_tape_lift", "lift", function() Tape.lift() end)
+  trigger("fxh_tape_copy", "copy", function() Tape.lift(true) end)
+  trigger("fxh_tape_drop", "drop", Tape.drop)
   params:add_option("fxh_tape_target", "record to", TARGET_NAMES, 1)
   params:set_action("fxh_tape_target", function(v) engine.tape_arm(TARGETS[v][1], TARGETS[v][2] or 0) end)
   params:add_option("fxh_tape_mode", "record mode", { "replace", "add" }, 1)
@@ -556,7 +655,7 @@ function Tape.reset()
   Tape.save_mix()
   if seek_clock then clock.cancel(seek_clock) end
   seek_clock, doomed, before, take_at = nil, nil, nil, nil
-  Tape.spans, Tape.muted = { {}, {}, {}, {} }, {}
+  Tape.spans, Tape.muted, Tape.clip = { {}, {}, {}, {} }, {}, nil
   for name in pairs(events) do Meter.handle("/fx/tape/" .. name, nil) end
   Tape.name, Tape.length, Tape.at, Tape.note = nil, 0, 0, nil
   Tape.ready, Tape.playing, Tape.recording = false, false, false
