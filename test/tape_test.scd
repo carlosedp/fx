@@ -181,6 +181,44 @@ fork { try {
 	check.("play, jump and stop do not click (step %)".format(maxStep.(d).round(0.001)), maxStep.(d) < 0.02);
 	capBuf.free;
 
+	// a take that waits for a signal
+	tape.arm([3]);
+	tape.record(0.3, 0.05);
+	0.3.wait;
+	check.("armed, the tape stands still and records nothing", tape.waiting and: { tape.playing.not } and: { tape.recording.not }
+		and: { tape.position == 14400 });
+	tape.punchOut;
+	0.1.wait;
+	check.("and can be called off", tape.waiting.not and: { peak.(track.(3)) == 0 } and: { last.(\busy) == [\busy, 0] });
+	tape.record(0.3, 0.05);
+	0.3.wait;
+	src = Synth(\tapeSrc, [], FxRack.group, \addBefore);
+	0.4.wait;
+	check.("a signal starts it", tape.waiting.not and: { tape.playing } and: { tape.recording });
+	tape.stop;
+	src.set(\gate, 0);
+	settle.();
+	d = track.(3);
+	x = d.detectIndex { |v| v.abs > 0.02 } - 14400;
+	check.("from where the tape stood, on the first sound (% samples in)".format(x), (x >= 0) and: { x < 480 }
+		and: { peak.(d, 0, 14399) == 0 });
+	tape.undo;
+	settle.();
+	tape.play(0);
+	tape.record(nil, 0.05);
+	0.3.wait;
+	check.("a tape that plays goes on while the take waits", tape.playing and: { tape.waiting });
+	src = Synth(\tapeSrc, [], FxRack.group, \addBefore);
+	0.3.wait;
+	tape.stop;
+	src.set(\gate, 0);
+	settle.();
+	d = track.(3);
+	x = d.detectIndex { |v| v.abs > 0.02 };
+	check.("and punches in with the sound (at % s)".format((x / 48000).round(0.01)), (x - 14400).abs < 4800);
+	tape.undo;
+	settle.();
+
 	// adding keeps what was there
 	src = Synth(\tapeSrc, [\amp, 0.1, \freq, 330], FxRack.group, \addBefore);
 	0.1.wait;

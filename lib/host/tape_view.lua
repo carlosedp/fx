@@ -6,7 +6,7 @@
 --   E2        move along the tape          K1 + E2   loop start
 --   E3        track to record, or the tape K1 + E3   loop end
 --   K2        play / stop, held: from the start
---   K3        record on / off; on the tape, its menu
+--   K3        record on / off, or wait for a signal; on the tape, its menu
 --   K1 + K2   loop on / off
 --   K1 + K3   undo the last take, and redo it
 --
@@ -46,6 +46,8 @@ local function menu_rows()
   if Tape.name then
     for _, row in ipairs({
       { "record mode", id = "fxh_tape_mode" },
+      { "take starts", id = "fxh_tape_start" },
+      { "signal level", id = "fxh_tape_threshold" },
       { "loop starts here", function() Tape.loop_here("start") end },
       { "loop ends here", function() Tape.loop_here("end") end },
       { "erase track " .. params:string("fxh_tape_target"), Tape.erase },
@@ -67,7 +69,7 @@ local function menu_key(n)
     menu, on_tape = nil, false
   elseif n == 3 and row.id then
     local p = params:lookup_param(row.id)
-    params:set(row.id, params:get(row.id) % p.count + 1)
+    if p.count then params:set(row.id, params:get(row.id) % p.count + 1) end
   elseif n == 3 then
     menu, on_tape = nil, false
     row[2]()
@@ -137,7 +139,7 @@ function Deck.key(n, z)
   elseif n == 3 and on_tape then
     open_menu()
   elseif n == 3 then
-    Tape.record(not Tape.recording)
+    Tape.record(not (Tape.recording or Tape.waiting))
   end
 end
 
@@ -249,10 +251,11 @@ local function draw_path(played)
 end
 
 -- the input level: a bar for one track, two for a pair, with the peak held
-local VU_TOP, VU_BOTTOM, VU_FLOOR = 12, 35, -48
+local VU_TOP, VU_BOTTOM, VU_FLOOR = 12, 35, -60
 local peaks = {} -- bar -> { height, time }
 
 local function draw_vu(x, amps)
+  local threshold = Tape.threshold()
   local full = VU_BOTTOM - VU_TOP
   local w = #amps == 1 and 5 or 3
   for i, amp in ipairs(amps) do
@@ -277,6 +280,14 @@ local function draw_vu(x, amps)
       screen.fill()
     end
   end
+  -- the level a take waits for, as a mark on each side
+  if threshold then
+    local y = VU_BOTTOM - 1 - util.round(Meter.scale(threshold, VU_FLOOR) * (full - 1))
+    screen.level(Tape.waiting and 15 or 8)
+    screen.rect(x - 6, y, 2, 1)
+    screen.rect(x + 4, y, 2, 1)
+    screen.fill()
+  end
 end
 
 -- What K2 and K3 do, at the left and the right of the reels. Play and record
@@ -284,6 +295,7 @@ end
 local ICONS = {
   play = { "##.....", "####...", "######.", "#######", "######.", "####...", "##....." },
   record = { "..###..", ".#####.", "#######", "#######", "#######", ".#####.", "..###.." },
+  wait = { "..###..", ".#...#.", "#.....#", "#.....#", "#.....#", ".#...#.", "..###.." },
   menu = { "#######", ".......", ".......", "#######", ".......", ".......", "#######" },
   loop = { "....#..", ".#####.", "#...#..", "#.....#", "..#...#", ".#####.", "..#...." },
   undo = { "..#....", ".#.....", "######.", ".#....#", "..#...#", "......#", "..####." },
@@ -301,9 +313,11 @@ local function draw_keys()
   local k2, k3 = "play", "record"
   if alt() then k2, k3 = "loop", "undo" elseif on_tape then k3 = "menu" end
   if not Tape.name then k2, k3 = "menu", "menu" end
+  -- an open ring is a take that starts with a signal; it blinks while it waits
+  if k3 == "record" and Tape.threshold() and not Tape.recording then k3 = "wait" end
   local lit = k2 == "play" and Tape.playing or k2 == "loop" and params:get("fxh_tape_loop") == 2
   draw_icon(k2, 13, lit and 15 or 5)
-  lit = k3 == "record" and Tape.recording or k3 == "menu" or k3 == "undo" and Tape.can_undo
+  lit = k3 == "record" and Tape.recording or k3 == "wait" and Tape.waiting and util.time() * 2 % 1 < 0.6 or k3 == "menu" or k3 == "undo" and Tape.can_undo
   draw_icon(k3, 108, lit and 15 or 5)
 end
 
@@ -360,7 +374,7 @@ function Deck.redraw()
     screen.move(0, 18)
     screen.text(Tape.name and string.sub(Tape.name, 1, 7) or "no tape")
   end
-  local state = Tape.busy and "saving" or Tape.name and not Tape.ready and "loading"
+  local state = Tape.waiting and "armed" or Tape.busy and "saving" or Tape.name and not Tape.ready and "loading"
     or params:get("fxh_tape_mode") == 2 and "add"
   if state then
     screen.level(5)

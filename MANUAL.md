@@ -280,6 +280,13 @@ and press K3. E2 moves, K3 chooses (E3 changes an option), K2 closes. It loads,
 makes, renames and deletes tapes, erases the chosen track (K1 + K3 brings it
 back), sets the record mode, and puts a loop point where the tape is.
 
+**Start on the first sound.** In the tape menu set `take starts` to `on
+signal`. The record icon becomes a ring. K3 arms the tape: the ring blinks and
+the tape stands still until the sound leaving the rack is louder than `signal
+level`, shown by the marks beside the VU. If the tape is already playing it
+goes on, and the take punches in with the sound. K3 again calls it off. If
+hum or an effect's tail starts it too early, raise the level.
+
 **Print effects onto a track.** On TRACKS, set the track to `rack`, load the effects, and
 record to that same track. The sound keeps its place on the tape. K1 + K3
 brings the dry track back.

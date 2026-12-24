@@ -1248,8 +1248,8 @@ local function menu(row)
   if Tape.name then enc(3, -1) for _ = 1, 6 do enc(3, -1) end end
   tap(3)
   local opened = TapeView.deck.in_menu()
-  local order = { "load", "new", "length", "mode", "loop in", "loop out", "erase", "rename", "delete" }
-  for _ = 1, 9 do enc(2, -1) end
+  local order = { "load", "new", "length", "mode", "starts", "level", "loop in", "loop out", "erase", "rename", "delete" }
+  for _ = 1, 11 do enc(2, -1) end
   for _, name in ipairs(order) do
     if name == row then break end
     enc(2, 1)
@@ -1326,6 +1326,27 @@ tap(2)
 engine_calls = {}
 tap(3)
 check("after the menu K3 records", engine_called("tape_rec", 1) and not TapeView.deck.in_menu())
+
+-- a take that waits for a signal
+from_sc("playing", 0)
+menu("starts") enc(3, 1) enc(2, 1) enc(3, 10) tap(3) tap(2)
+check("the menu sets a take to wait for a signal, and its level", params:string("fxh_tape_start") == "on signal"
+  and near(params:get("fxh_tape_threshold"), -30))
+engine_calls = {}
+tap(3)
+check("K3 then arms it", engine_calls[#engine_calls][1] == "tape_rec" and near(engine_calls[#engine_calls][4], util.dbamp(-30)))
+from_sc("waiting", 1)
+check("which shows, with nothing recorded yet", Tape.waiting and not Tape.recording and params:get("fxh_tape_rec") == 1
+  and pcall(redraw))
+engine_calls = {}
+tap(3)
+check("K3 again calls it off", engine_called("tape_rec", 0))
+from_sc("waiting", 0)
+tap(3)
+from_sc("waiting", 1) from_sc("playing", 1) from_sc("waiting", 0) from_sc("recording", 1, 15)
+check("the signal starts the take", Tape.recording and not Tape.waiting and params:get("fxh_tape_rec") == 1)
+from_sc("recording", 0)
+params:set("fxh_tape_start", 1)
 
 -- the input level
 from_sc("input", 0.5, 0.25, 0.375)

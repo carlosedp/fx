@@ -27,11 +27,12 @@ FxTape {
 	var <loop = 0, <loopStart = 0, <loopEnd = 0;   // in frames
 	var <armed, <add = 0;
 	var <playing = false, <recording = false, <position = 0;
+	var <waiting = false;             // armed: a take starts with the first sound
 	var <undoTracks;
 	var <>onEvent;                    // function of (event, value ...)
 	var <>fade = 0.02, <>punch = 0.01;
 	var posBus, directBus, head, directSynth, playSynth, recSynth, recTracks;
-	var slot = 0, dirty, responder, inputResponder;
+	var slot = 0, dirty, responder, inputResponder, startResponder;
 
 	*initClass { jobs = List.new }
 
@@ -49,19 +50,23 @@ FxTape {
 	}
 
 	*addDefs { |server|
-		SynthDef(\fxTapePlay, { |out, direct, pos, start, frames, loop = 0, lo = 0, hi = 1, gate = 1, fade = 0.02|
+		SynthDef(\fxTapePlay, { |out, direct, pos, start, frames, loop = 0, lo = 0, hi = 1, gate = 1, fade = 0.02,
+			wait = 0, thresh = 0.01|
 			var env = EnvGen.kr(Env.asr(fade, 1, fade, \sine), gate, doneAction: 2);
 			// Phasor begins at its lower bound and an Impulse at time zero is
 			// no edge to it, so it is sent to `start` two samples in
 			var go = Sweep.ar(0, SampleRate.ir) > 1.5;
+			// waiting for a signal, the tape stands still until the main bus is
+			// louder than thresh; heard here one block late
+			var run = max(1 - wait, SetResetFF.ar(FxTape.over(InFeedback.ar(out, 2), thresh)));
 			var end = Select.kr(loop, [frames, hi]);
-			var ph = Phasor.ar(go, 1, lo * loop, Select.kr(loop, [1e9, hi]), start);
+			var ph = Phasor.ar(go, K2A.ar(1) * run, lo * loop, Select.kr(loop, [1e9, hi]), start);
 			// a short dip hides the jump at the loop's ends and the tape's end
 			var edge = ((end - ph) / 128).clip(0, 1) * max(1 - loop, ((ph - lo) / 128).clip(0, 1));
 			var sig = \bufs.ir(0 ! 4).collect { |b| BufRd.ar(1, b, ph, 0, 1) };
 			var pan = Lag.kr(\pan.kr(0 ! 4), 0.03);
 			var ended = A2K.kr(ph) >= end * (1 - loop);
-			sig = sig * edge * env * Lag.kr(\level.kr(1 ! 4), 0.03);
+			sig = sig * edge * env * Slew.ar(run, 300, 300) * Lag.kr(\level.kr(1 ! 4), 0.03);
 			ReplaceOut.ar(pos, ph);
 			// unity gain at the centre, so a centred track bounced to one
 			// track (the mean of both sides) keeps its level
@@ -74,10 +79,14 @@ FxTape {
 		}).send(server);
 
 		[1, 2].do { |n|
-			SynthDef("fxTapeRec" ++ n, { |in, pos, frames, add = 0, gate = 1, fade = 0.01|
+			SynthDef("fxTapeRec" ++ n, { |in, pos, frames, add = 0, gate = 1, fade = 0.01,
+				wait = 0, thresh = 0.01|
 				var ph = In.ar(pos);
 				var env = EnvGen.ar(Env.asr(fade, 1, fade, \lin), gate, doneAction: 2) * (ph < frames);
 				var sig = In.ar(in, 2);
+				var run = max(1 - wait, SetResetFF.ar(FxTape.over(sig, thresh)));
+				env = env * Slew.ar(run, 300, 300);
+				SendReply.kr(HPZ1.kr(A2K.kr(run)) * wait > 0, '/fxTapeStart', A2K.kr(ph));
 				if(n == 1) { sig = [sig.sum * 0.5] };
 				\bufs.ir(0 ! n).asArray.do { |b, i|
 					var old = BufRd.ar(1, b, ph, 0, 1);
@@ -95,6 +104,9 @@ FxTape {
 			Out.ar(out, In.ar(in, 2));
 		}).send(server);
 	}
+
+	// is either side of a stereo signal louder than thresh?
+	*over { |sig, thresh| ^max(sig[0].abs, sig[1].abs) > thresh }
 
 	// The rack must be running: see FxRack.do.
 	*new { |server| ^super.newCopyArgs(server).init }
@@ -117,6 +129,9 @@ FxTape {
 				if(msg[4] > 0) { this.stop; position = 0; this.event(\pos, 0, 0, 0, 0, 0) };
 			};
 		}, '/fxTape', server.addr);
+		startResponder = OSCFunc({ |msg|
+			if(recSynth.notNil and: { msg[1] == recSynth.nodeID }) { this.started(msg[3]) };
+		}, '/fxTapeStart', server.addr);
 		inputResponder = OSCFunc({ |msg|
 			if(msg[1] == directSynth.nodeID) { this.event(\input, *msg[3..5]) };
 		}, '/fxTapeInput', server.addr);
@@ -180,7 +195,8 @@ FxTape {
 		while { recSynth.notNil and: { tries < 100 } } { 0.01.wait; tries = tries + 1 };
 	}
 
-	play { |seconds|
+	// thresh: stand still until the main bus is louder than this
+	play { |seconds, thresh|
 		var start, old = playSynth;
 		if(bufs.isNil) { ^this };
 		start = (seconds !? { (seconds * server.sampleRate).round } ? position).clip(0, frames - 1);
@@ -195,11 +211,11 @@ FxTape {
 				\out, FxRack.mainBus, \direct, directBus, \pos, posBus.index + slot,
 				\bufs, bufs.collect(_.bufnum), \start, start, \frames, frames,
 				\loop, loop, \lo, loopStart, \hi, loopEnd, \fade, fade,
-				\level, levels, \pan, pans
+				\level, levels, \pan, pans,
+				\wait, thresh.notNil.binaryValue, \thresh, thresh ? 1
 			] ++ this.routes, head, \addToTail);
 		});
-		playing = true;
-		this.event(\playing, 1);
+		if(thresh.isNil) { playing = true; this.event(\playing, 1) };
 	}
 
 	stop {
@@ -210,21 +226,24 @@ FxTape {
 	}
 
 	// Record onto the armed tracks from here; stopped, the tape starts, at
-	// `seconds` if given.
-	record { |seconds|
+	// `seconds` if given. With a threshold the take waits for a signal louder
+	// than that, and a stopped tape waits with it.
+	record { |seconds, thresh|
 		var synth;
-		if(bufs.isNil or: { recording }) { ^this };
+		if(bufs.isNil or: { recording } or: { waiting }) { ^this };
 		if(armed.isEmpty) { ^this.event(\note, "no track armed") };
 		if(recSynth.notNil or: { dirty.any { |t| armed.includes(t) } }) {
 			^this.event(\note, "still saving");
 		};
 		server.makeBundle(nil, {
-			if(playing.not) { this.play(seconds) };
+			if(playing.not) { this.play(seconds, thresh) };
 			recTracks = armed;
-			recording = true;
+			recording = thresh.isNil;
+			waiting = thresh.notNil;
 			synth = Synth.new("fxTapeRec" ++ recTracks.size, [
 				\in, FxRack.mainBus, \pos, posBus.index + slot, \frames, frames,
-				\bufs, recTracks.collect { |t| bufs[t - 1].bufnum }, \add, this.adding, \fade, punch
+				\bufs, recTracks.collect { |t| bufs[t - 1].bufnum }, \add, this.adding, \fade, punch,
+				\wait, thresh.notNil.binaryValue, \thresh, thresh ? 1
 			], directSynth, \addBefore);
 			this.reroute;
 		});
@@ -232,10 +251,39 @@ FxTape {
 		synth.onFree {
 			if(recSynth === synth) { recSynth = nil };
 		};
-		this.event(\recording, 1, position / server.sampleRate);
+		if(waiting) { this.event(\waiting, 1) } { this.event(\recording, 1, position / server.sampleRate) };
+	}
+
+	// the signal a take was waiting for has come
+	started { |pos|
+		if(waiting) {
+			waiting = false;
+			recording = true;
+			position = pos;
+			if(playing.not) { playing = true; this.event(\playing, 1) };
+			this.reroute;
+			this.event(\waiting, 0);
+			this.event(\recording, 1, position / server.sampleRate);
+		} {
+			// it came just as the wait was called off: a trace may be on tape
+			dirty = dirty.union(recTracks);
+			this.class.job { this.settle; this.save };
+		};
+	}
+
+	// call off a take that is still waiting: nothing has been recorded
+	disarm {
+		waiting = false;
+		recSynth !? { recSynth.set(\gate, 0) };
+		if(playing.not) {
+			playSynth !? { playSynth.set(\gate, 0) };
+			playSynth = nil;
+		};
+		this.event(\waiting, 0);
 	}
 
 	punchOut {
+		if(waiting) { ^this.disarm };
 		if(recording.not) { ^this };
 		recording = false;
 		if(recSynth.isNil) { ^this };
@@ -388,6 +436,7 @@ FxTape {
 			this.finish;
 			responder.free;
 			inputResponder.free;
+			startResponder.free;
 			directSynth.free;
 			head.free;
 			posBus.free;

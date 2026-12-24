@@ -301,6 +301,10 @@ pan, K2 where the track plays (direct, off, rack), K3 mute.
   `file` down on MIX if they should not be on it.
 - Mode `replace` overwrites; `add` records on top of what is there. A track
   that plays through the rack is always replaced.
+- A take can wait for a signal: set `take starts` to `on signal` in the tape's
+  menu, and the level under it. K3 then arms (a blinking ring); the tape stands
+  still until something louder comes out of the rack, or, if it is playing,
+  goes on and punches in there. The marks beside the VU are the level.
 - Tapes are 1, 3 or 5:49 minutes long (`new tape length` in the params menu)
   and are held in memory: about 45, 130 and 270 MB. One that does not fit is
   refused.

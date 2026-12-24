@@ -24,6 +24,7 @@ local Tape = {
   ready = false,   -- loaded in SC
   playing = false,
   recording = false,
+  waiting = false, -- armed: the take starts with the first sound
   busy = false,    -- SC is writing files
   can_undo = false,
   level = { 0, 0, 0, 0 },  -- what each track plays
@@ -55,6 +56,11 @@ function Tape.meter(i)
     if #target == 2 and target[2] == i then return Tape.input[2] end
   end
   return Tape.level[i]
+end
+
+--- The level a take waits for, or nil if it starts at once.
+function Tape.threshold()
+  if params:get("fxh_tape_start") == 2 then return util.dbamp(params:get("fxh_tape_threshold")) end
 end
 
 --- The tracks the next take goes to.
@@ -252,7 +258,7 @@ end
 -- the params follow what SC reports, whoever asked for it
 local function show()
   silently("fxh_tape_play", Tape.playing and 1 or 0)
-  silently("fxh_tape_rec", Tape.recording and 1 or 0)
+  silently("fxh_tape_rec", (Tape.recording or Tape.waiting) and 1 or 0)
 end
 
 local function loaded()
@@ -267,7 +273,7 @@ function Tape.stop() engine.tape_stop() end
 function Tape.toggle() if Tape.playing then Tape.stop() else Tape.play() end end
 
 function Tape.record(on)
-  if not on then engine.tape_rec(0, 0) return end
+  if not on then engine.tape_rec(0, 0, 0) return end
   if not loaded() then return end
   local target = Tape.target()
   -- a stereo take is heard as it was recorded
@@ -275,13 +281,15 @@ function Tape.record(on)
     params:set("fxh_tape_pan_" .. target[1], -1)
     params:set("fxh_tape_pan_" .. target[2], 1)
   end
-  engine.tape_rec(1, Tape.at)
+  engine.tape_rec(1, Tape.at, Tape.threshold() or 0)
 end
 
 --- Go to a position. While the tape plays SC is asked once the encoder has
 -- rested a moment, and a running take is left alone: a jump would end it.
 function Tape.locate(seconds)
   if not Tape.name or Tape.recording then return end
+  -- a tape that stands waiting would start from the old place
+  if Tape.waiting and not Tape.playing then Tape.record(false) end
   Tape.at = util.clamp(seconds, 0, math.max(0, Tape.length - 0.01))
   if not Tape.playing then return end
   if seek_clock then clock.cancel(seek_clock) end
@@ -370,6 +378,7 @@ local events = {
     end
     show()
   end,
+  waiting = function(a) Tape.waiting = a[1] == 1 show() end,
   busy = function(a) Tape.busy = a[1] == 1 end,
   undo = function(a)
     Tape.can_undo = a[1] == 1
@@ -474,7 +483,7 @@ end
 
 function Tape.add_params()
   local seconds = controlspec.new(0, LENGTHS[#LENGTHS], 'lin', 0.01, 0, "s", 0.1 / LENGTHS[#LENGTHS])
-  params:add_group("fxh_tape", "tape", 18 + TRACKS * 4)
+  params:add_group("fxh_tape", "tape", 20 + TRACKS * 4)
   trigger("fxh_tape_choose", "load tape...", Tape.choose)
   trigger("fxh_tape_new", "new tape...", Tape.ask_new)
   params:add_option("fxh_tape_length", "new tape length", { "1 min", "3 min", "5:49" }, 2)
@@ -491,6 +500,8 @@ function Tape.add_params()
   params:set_action("fxh_tape_target", function(v) engine.tape_arm(TARGETS[v][1], TARGETS[v][2] or 0) end)
   params:add_option("fxh_tape_mode", "record mode", { "replace", "add" }, 1)
   params:set_action("fxh_tape_mode", function(v) engine.tape_add(v - 1) end)
+  params:add_option("fxh_tape_start", "take starts", { "at once", "on signal" }, 1)
+  params:add_control("fxh_tape_threshold", "signal level", controlspec.new(-60, 0, 'lin', 1, -40, "dB", 1 / 60))
   params:add_option("fxh_tape_loop", "loop", { "off", "on" }, 1)
   params:add_control("fxh_tape_loop_start", "loop start", seconds)
   params:add_control("fxh_tape_loop_end", "loop end", seconds)
@@ -549,7 +560,7 @@ function Tape.reset()
   for name in pairs(events) do Meter.handle("/fx/tape/" .. name, nil) end
   Tape.name, Tape.length, Tape.at, Tape.note = nil, 0, 0, nil
   Tape.ready, Tape.playing, Tape.recording = false, false, false
-  Tape.busy, Tape.can_undo, Tape.choosing = false, false, false
+  Tape.busy, Tape.can_undo, Tape.choosing, Tape.waiting = false, false, false, false
   Tape.level, Tape.input = { 0, 0, 0, 0 }, { 0, 0, 0 }
   Tape.redraw = function() end
 end
