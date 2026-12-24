@@ -299,6 +299,7 @@ in the tape menu. K1 + K3 takes back a lift or a drop.
 | grid | off, or lines every bar, beat, half or quarter beat |
 | tempo | the tape's, kept with it; a new tape takes that of norns |
 | beats per bar | 1 to 12 |
+| takes | begin and end on the grid while the tape runs, or at once |
 | count in | one or two bars of click before a take from a stopped tape |
 | click | also while the tape runs |
 | click level | for both |
@@ -311,6 +312,12 @@ line after the clip: a take that ended a little early still repeats in time.
 To build a loop: set the grid to `bar`, `count in` to `1 bar`, and place the loop
 points with K1 + E2 and K1 + E3. Turn the loop on with K1 + K2, press K3 and
 play. Every pass adds a layer.
+
+**Punching in.** With a grid, K3 on a running tape waits: the deck shows `to line`,
+and the take begins at the next line. K3 again ends it at the next line after
+that; press it once more while it waits to end it right there. K2 always stops at
+once. For example, with the grid at `bar`, press K3 anywhere in the bar before you
+play, and again anywhere in your last bar: the take is whole bars and nothing else.
 
 The count and the click are never recorded. The click follows the tape, so at
 half speed it is half as fast. With a grid, the tape's tempo is also set as

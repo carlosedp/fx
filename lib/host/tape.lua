@@ -39,6 +39,7 @@ local Tape = {
 }
 
 local ending = nil     -- how far a take had come that has just ended
+local on_time = false  -- the take that has just ended did so on a line
 local backwards = false -- the running take goes backwards
 local take_from = nil  -- where the last take began, until a stop has returned there
 local returning = false -- the stop that was asked for goes back to it
@@ -251,6 +252,14 @@ local function snap(at, unit)
   return math.max(0, math.min(util.round(at / unit), math.floor(Tape.length / unit + 0.001)) * unit)
 end
 
+-- SC tells where a take began and ended to within a block: on the grid it is
+-- the line. At the end of a loop that is where the loop starts again.
+local function on_line(at)
+  local place = snap(at)
+  if math.abs(place - at) > 0.02 then return at end
+  return place
+end
+
 --- The place that n clicks of an encoder lead to: lines of the grid, or else
 -- steps of `fine` seconds, or `coarse` ones on a fast turn.
 function Tape.step(at, n, fine, coarse)
@@ -453,8 +462,21 @@ end
 
 function Tape.toggle() if Tape.playing then Tape.stop() else Tape.play() end end
 
+-- the grid a take on a running tape begins and ends on, or nil
+local function punch_grid()
+  return Tape.playing and params:get("fxh_tape_punch") == 2 and grid() or nil
+end
+
+--- Begin or end a take. With a grid and the tape running that happens at the
+-- next line; ending it a second time ends it at once.
 function Tape.record(on)
-  if not on then engine.tape_rec(0, 0, 0, 0) return end
+  if not on then
+    local line = Tape.recording and not Tape.closing and punch_grid()
+    Tape.closing = line and true or false
+    engine.tape_rec(0, 0, 0, 0, line or 0)
+    show() -- the param stays on until the line
+    return
+  end
   if not ready_to_start() then return end
   local target = Tape.target()
   -- a stereo take is heard as it was recorded
@@ -469,7 +491,9 @@ function Tape.record(on)
     if count > 0 then Tape.at = math.min(snap(Tape.at, beat()), Tape.length - 0.01) end
   end
   Tape.counting = count > 0
-  engine.tape_rec(1, Tape.at, Tape.threshold() or 0, count)
+  local line = not Tape.threshold() and punch_grid()
+  Tape.punching = line and true or false
+  engine.tape_rec(1, Tape.at, Tape.threshold() or 0, count, line or 0)
 end
 
 --- Go to a position. While the tape plays SC is asked once the encoder has
@@ -651,9 +675,11 @@ local events = {
     if Tape.recording then
       keep_spans(Tape.target())
       take_at, ending = tonumber(a[2]) or Tape.at, nil
+      if Tape.punching then take_at = on_line(take_at) end
       take_from, backwards = take_at, (sent.speed or 1) < 0
     else
       take_at, ending = nil, take_at
+      if Tape.closing then on_time, Tape.closing = true, false end
       send_speed()
     end
     show()
@@ -662,6 +688,7 @@ local events = {
   punched = function(a)
     local to = tonumber(a[1])
     if not ending or not to then return end
+    if on_time then to, on_time = on_line(to), false end
     local looped = params:get("fxh_tape_loop") == 2
     if looped and backwards then
       to = math.max(to, params:get("fxh_tape_loop_start"))
@@ -674,7 +701,7 @@ local events = {
   end,
   waiting = function(a)
     Tape.waiting = a[1] == 1
-    if not Tape.waiting then Tape.counting = false end
+    if not Tape.waiting then Tape.counting, Tape.punching = false, false end
     send_speed()
     show()
   end,
@@ -783,7 +810,7 @@ end
 function Tape.add_params()
   local seconds = controlspec.new(0, LENGTHS[#LENGTHS], 'lin', 0, 0, "s", 0.1 / LENGTHS[#LENGTHS])
   local function seconds_text(p) return string.format("%.2f s", p:get()) end
-  params:add_group("fxh_tape", "tape", 33 + #Machines.calibration + TRACKS * 4)
+  params:add_group("fxh_tape", "tape", 34 + #Machines.calibration + TRACKS * 4)
   trigger("fxh_tape_choose", "load tape...", Tape.choose)
   trigger("fxh_tape_new", "new tape...", Tape.ask_new)
   params:add_option("fxh_tape_length", "new tape length", { "1 min", "3 min", "5:49" }, 2)
@@ -818,6 +845,7 @@ function Tape.add_params()
     params:set_action(id, send_tempo)
     params:set_save(id, false) -- kept with the tape
   end
+  params:add_option("fxh_tape_punch", "takes begin and end", { "at once", "on the grid" }, 2)
   params:add_option("fxh_tape_count", "count in", { "off", "1 bar", "2 bars" }, 1)
   params:add_option("fxh_tape_click", "click", { "off", "on" }, 1)
   params:add_control("fxh_tape_click_level", "click level", controlspec.new(-40, 0, 'lin', 1, -12, "dB", 1 / 40))
@@ -899,7 +927,7 @@ function Tape.reset()
   Tape.name, Tape.length, Tape.at, Tape.note = nil, 0, 0, nil
   Tape.ready, Tape.playing, Tape.recording = false, false, false
   Tape.busy, Tape.can_undo, Tape.choosing, Tape.waiting = false, false, false, false
-  Tape.counting = false
+  Tape.counting, Tape.punching, Tape.closing, on_time = false, false, false, false
   Tape.level, Tape.input = { 0, 0, 0, 0 }, { 0, 0, 0 }
   Tape.redraw = function() end
 end

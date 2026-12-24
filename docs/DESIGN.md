@@ -505,6 +505,12 @@ norns, so the mod could offer it later.
   after a jump, round a loop, at any speed and backwards. It runs after the
   record synth, and so is in no take. Counting in is timed in the record synth,
   through the same gate as starting on a signal, so it is exact to a block.
+- **Punching on the grid** is decided in the record synth, which sees the
+  position in every sample; what Lua and sclang know of it is up to 1/15 s
+  old. A line is a change of the position divided by the grid, so a loop's end
+  is one too, at any speed and backwards. A take opens at the line and closes
+  ahead of it, so that its fade is over there. SC reports both ends to within a
+  block, and Lua puts them on the line.
 - **Takes add by default**: a take never destroys, and a loop builds up.
 - **Speed and reverse** have synth versions of their own (`...Vari`), used
   when the speed is not 1. At normal speed positions stay whole, and playing,

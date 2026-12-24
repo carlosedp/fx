@@ -320,8 +320,10 @@ pan, K2 where the track plays (direct, off, rack), K3 mute.
 - `grid...` in the tape's menu puts the tape in time: with a grid of a bar, a
   beat, a half or a quarter, moving, loop points and drops go from line to
   line and places read as bar.beat.sixteenth. Tempo, grid and beats per bar
-  are kept with the tape, and with a grid norns' clock takes that tempo. A
-  take can be counted in for one or two bars, and a click can stay on; neither
+  are kept with the tape, and with a grid norns' clock takes that tempo. While
+  the tape runs, takes begin and end on the next line (`takes`: `on the grid`,
+  or `at once`); pressing K3 once more while a take waits for its last line ends
+  it there and then. A take can be counted in for one or two bars, and a click can stay on; neither
   is recorded.
 - The tape runs at 25 to 200% of normal speed, forwards or backwards, for
   playing and recording: a take made at half speed is an octave up at normal

@@ -23,7 +23,7 @@ Server.default.options.sampleRate = 48000;   // local
 
 
 // a step that never answers must not hold up the run
-SystemClock.sched(90, { "TAPE FAILED: timed out".postln; 1.exit });   // local
+SystemClock.sched(110, { "TAPE FAILED: timed out".postln; 1.exit });   // local
 fork { try {
 	var s, tape, dir, src, half, events = List.new, a, b, c, d, x, y, cap, capBuf, first;
 	var grab = { |buf| var data; buf.loadToFloatArray(action: { |arr| data = arr }); data };   // inline, in a routine
@@ -566,6 +566,54 @@ fork { try {
 	tape.speed = 1;
 	[1, 2, 3, 4].do { |t| tape.setTrack(t, \return, 2) };
 	tape.setClick(0, 0.5);
+
+	// punching in and out on lines 0.15 s apart
+	src = Synth(\tapeSrc, [\amp, 0.2, \freq, 3000], FxRack.group, \addBefore);
+	[[1, 0], [-1, 1.9], [0.7, 0]].do { |p|
+		tape.speed = p[0];
+		tape.erase([1]);
+		settle.();
+		tape.arm([1]);
+		tape.play(p[1]);
+		0.2.wait;
+		tape.record(nil, nil, 0, 0.15);
+		x = tape.waiting;
+		0.35.wait;
+		x = x and: { tape.recording };
+		tape.punchOutAt(0.15);
+		s.sync;
+		x = x and: { tape.recording };
+		0.3.wait;
+		x = x and: { tape.recording.not } and: { tape.playing };
+		tape.stop;
+		settle.();
+		d = track.(1);
+		y = [d.detectIndex { |v| v.abs > 0.0005 }, d.size - 1 - d.reverse.detectIndex { |v| v.abs > 0.0005 }] / 7200;
+		check.("at speed % a take begins and ends on lines (%)".format(p[0], y.round(0.001)),
+			x and: { y.every { |v| (v - v.round).abs < 0.03 } } and: { y[1].round > y[0].round });
+	};
+	tape.speed = 1;
+	// round a loop, each pass a layer: its seam stays clean
+	tape.erase([1]);
+	settle.();
+	tape.setLoop(1, 0.3, 0.9);
+	tape.play(0.3);
+	0.1.wait;
+	tape.record(nil, nil, 0, 0.6);
+	0.8.wait;
+	x = tape.recording;
+	tape.punchOutAt(0.6);
+	0.7.wait;
+	check.("a take of one loop ends by itself", x and: { tape.recording.not } and: { tape.playing });
+	tape.stop;
+	settle.();
+	tape.setLoop(0, 0, 2);
+	d = track.(1);
+	y = [d.detectIndex { |v| v.abs > 0.0005 }, d.size - 1 - d.reverse.detectIndex { |v| v.abs > 0.0005 }];
+	check.("filling the loop and nothing else (% to %)".format(*y), (y[0] - 14400).abs < 200 and: { (y[1] - 43200).abs < 200 });
+	src.set(\gate, 0);
+	tape.erase([1]);
+	settle.();
 	capBuf.free;
 	src = Synth(\tapeSrc, [\amp, 0.1, \freq, 330], FxRack.group, \addBefore);
 

@@ -107,25 +107,32 @@ FxTape {
 
 		[1, 2].do { |n|
 			SynthDef(this.defName("fxTapeRec" ++ n, colour, vari), { |in, pos, frames, add = 0, gate = 1, fade = 0.01,
-				wait = 0, thresh = 0.01, count = 0|
+				wait = 0, thresh = 0.01, count = 0, unit = 0, online = 0, until = 0|
 				var ph = In.ar(pos);
-				var env = EnvGen.ar(Env.asr(fade, 1, fade, \lin), gate, doneAction: if(vari) { 0 } { 2 }) * (ph < frames);
+				// Lines of the grid lie `unit` samples apart. With `online` the take
+				// begins at the next one, and once `until` is set it ends at the next
+				// one, early enough for its fade to be over there. The end of a loop
+				// counts as a line.
+				var ahead = ((fade * SampleRate.ir) + (ControlDur.ir * SampleRate.ir)) * if(vari) { In.ar(pos + 3) } { 1 };
+				var crossed = { |place| (HPZ1.ar((place / unit.max(1)).floor).abs > 0) * (unit > 0) };
+				var open = gate * (1 - A2K.kr(SetResetFF.ar(crossed.(ph + ahead) * until)));
+				var env = EnvGen.ar(Env.asr(fade, 1, fade, \lin), open, doneAction: if(vari) { 0 } { 2 }) * (ph < frames);
 				var step = if(vari) { In.ar(pos + 3) } { 1 };
 				var sig = In.ar(in, 2);
 				// a count in is `count` samples long and ends the wait by itself
 				var counted = (count > 0) * (Sweep.ar(0, SampleRate.ir) >= count);
-				var run = max(1 - wait, SetResetFF.ar(max(FxTape.over(sig, thresh), counted)));
+				var run = max(1 - wait, SetResetFF.ar(FxTape.over(sig, thresh).max(counted).max(crossed.(ph) * online)));
 				Out.ar(pos + 1, run * wait);
 				env = env * Slew.ar(run, 300, 300);
 				SendReply.kr(HPZ1.kr(A2K.kr(run)) * wait > 0, '/fxTapeStart', [0, A2K.kr(ph)]);
 				// where the take ends, its fade included
-				SendReply.kr(HPZ1.kr(gate) < 0, '/fxTapeStart', [1, A2K.kr(ph) + (fade * SampleRate.ir * if(vari) { A2K.kr(step) } { 1 })]);
+				SendReply.kr(HPZ1.kr(open) < 0, '/fxTapeStart', [1, A2K.kr(ph) + (fade * SampleRate.ir * if(vari) { A2K.kr(step) } { 1 })]);
 				if(n == 1) { sig = [sig.sum * 0.5] };
 				sig = switch(colour, \tape, { this.magnetise(sig) }, \disc, { this.encode(sig) }, { sig });
 				if(vari) {
 					this.write(\bufs.ir(0 ! n).asArray, sig, ph, In.ar(pos + 2), step, env, Lag.kr(add, 0.02));
 					// what is written comes a little late: see write
-					EnvGen.kr(Env.asr(0, 1, fade + 0.01), gate, doneAction: 2);
+					EnvGen.kr(Env.asr(0, 1, fade + 0.01), open, doneAction: 2);
 				} {
 				\bufs.ir(0 ! n).asArray.do { |b, i|
 					var old = BufRd.ar(1, b, ph, 0, 1);
@@ -360,6 +367,7 @@ FxTape {
 		startResponder = OSCFunc({ |msg|
 			if(recSynth.notNil and: { msg[1] == recSynth.nodeID }) {
 				if(msg[3] == 0) { this.started(msg[4]) } {
+					if(recording) { this.punchOut };
 					this.event(\punched, msg[4].clip(0, frames) / server.sampleRate);
 				};
 			};
@@ -511,8 +519,9 @@ FxTape {
 	// Record onto the armed tracks from here; stopped, the tape starts, at
 	// `seconds` if given. With a threshold the take waits for a signal louder
 	// than that, and a stopped tape waits with it. With `count` a stopped tape
-	// waits for that many beats of click instead.
-	record { |seconds, thresh, count = 0|
+	// waits for that many beats of click instead. With `line`, in seconds, a take
+	// on a running tape begins at the next line of a grid of that size.
+	record { |seconds, thresh, count = 0, line = 0|
 		var synth;
 		if(bufs.isNil or: { recording } or: { waiting }) { ^this };
 		if(armed.isEmpty) { ^this.event(\note, "no track armed") };
@@ -520,7 +529,8 @@ FxTape {
 			^this.event(\note, "still saving");
 		};
 		count = if(playing) { 0 } { (count * beat / speed.abs).round };
-		if(count > 0) { thresh = 1e9 };
+		if(playing.not or: { thresh.notNil }) { line = 0 };
+		if(count > 0 or: { line > 0 }) { thresh = 1e9 };
 		server.makeBundle(nil, {
 			if(playing.not) { this.play(seconds, thresh, count: count) };
 			recTracks = armed;
@@ -529,7 +539,8 @@ FxTape {
 			synth = Synth.new(this.class.defName("fxTapeRec" ++ recTracks.size, colour, vari), [
 				\in, FxRack.mainBus, \pos, this.slotBus, \frames, frames,
 				\bufs, recTracks.collect { |t| bufs[t - 1].bufnum }, \add, this.adding, \fade, punch,
-				\wait, thresh.notNil.binaryValue, \thresh, thresh ? 1, \count, count
+				\wait, thresh.notNil.binaryValue, \thresh, thresh ? 1, \count, count,
+				\unit, line * server.sampleRate, \online, (line > 0).binaryValue
 			] ++ tone.asPairs, directSynth, \addBefore);
 			this.reroute;
 		});
@@ -569,12 +580,17 @@ FxTape {
 		this.event(\waiting, 0);
 	}
 
+	// end the take at the next line; see record
+	punchOutAt { |line|
+		if(recording and: { recSynth.notNil }) { recSynth.set(\unit, line * server.sampleRate, \until, 1) } { this.punchOut };
+	}
+
 	punchOut {
 		if(waiting) { ^this.disarm };
 		if(recording.not) { ^this };
 		recording = false;
-		if(recSynth.isNil) { ^this };
-		recSynth.set(\gate, 0);
+		// gone already if it has ended by itself, at a line
+		recSynth !? { recSynth.set(\gate, 0) };
 		dirty = dirty.union(recTracks);
 		this.reroute;
 		this.event(\recording, 0);

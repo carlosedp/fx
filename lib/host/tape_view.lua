@@ -60,6 +60,7 @@ local function menu_rows()
       { "grid", id = "fxh_tape_grid" },
       { "tempo", id = "fxh_tape_tempo" },
       { "beats per bar", id = "fxh_tape_bar" },
+      { "takes", id = "fxh_tape_punch" },
       { "count in", id = "fxh_tape_count" },
       { "click", id = "fxh_tape_click" },
       { "click level", id = "fxh_tape_click_level" },
@@ -615,7 +616,8 @@ function Deck.redraw()
     screen.move(0, 18)
     screen.text(Tape.name and string.sub(Tape.name, 1, 7) or "no tape")
   end
-  local state = Tape.waiting and (Tape.counting and "count" or "armed") or Tape.busy and "saving" or Tape.name and not Tape.ready and "loading"
+  local state = Tape.waiting and (Tape.counting and "count" or Tape.punching and "to line" or "armed")
+    or Tape.closing and "to line" or Tape.busy and "saving" or Tape.name and not Tape.ready and "loading"
     or Tape.speed() ~= 1 and util.round(Tape.speed() * 100) .. "%"
     or params:get("fxh_tape_mode") == 1 and "replace"
   if state then
