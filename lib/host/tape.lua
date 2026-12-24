@@ -38,6 +38,7 @@ local Tape = {
   redraw = function() end, -- set by the script: something changed
 }
 
+local ending = nil     -- how far a take had come that has just ended
 local before = nil     -- spans of the last take's tracks before it, for undo
 local take_at = nil    -- how far the running take has been drawn
 local seek_clock = nil
@@ -249,7 +250,7 @@ function Tape.open(name)
   Tape.save_mix()
   Tape.name, Tape.length = name, t.length
   Tape.at, Tape.ready, Tape.can_undo = 0, false, false
-  before, take_at = nil, nil
+  before, take_at, ending = nil, nil, nil
   for i = 1, TRACKS do
     -- a tape from before the parts were kept: all of a track that has a file
     local whole = util.file_exists(dir_of(name) .. i .. ".wav") and { { 0, t.length } } or {}
@@ -508,11 +509,22 @@ local events = {
     Tape.recording = a[1] == 1
     if Tape.recording then
       keep_spans(Tape.target())
-      take_at = tonumber(a[2]) or Tape.at
+      take_at, ending = tonumber(a[2]) or Tape.at, nil
     else
-      take_at = nil
+      take_at, ending = nil, take_at
     end
     show()
+  end,
+  -- the exact end of a take: positions come only 15 times a second
+  punched = function(a)
+    local to = tonumber(a[1])
+    if not ending or not to then return end
+    if params:get("fxh_tape_loop") == 2 and ending <= params:get("fxh_tape_loop_end") then
+      to = math.min(to, params:get("fxh_tape_loop_end"))
+    end
+    take_at = ending
+    extend_take(to)
+    take_at, ending = nil, nil
   end,
   waiting = function(a) Tape.waiting = a[1] == 1 show() end,
   busy = function(a) Tape.busy = a[1] == 1 end,
@@ -706,7 +718,7 @@ end
 function Tape.reset()
   Tape.save_mix()
   if seek_clock then clock.cancel(seek_clock) end
-  seek_clock, doomed, before, take_at = nil, nil, nil, nil
+  seek_clock, doomed, before, take_at, ending = nil, nil, nil, nil, nil
   Tape.spans, Tape.muted, Tape.clip = { {}, {}, {}, {} }, {}, nil
   sent = {}
   for name in pairs(events) do Meter.handle("/fx/tape/" .. name, nil) end

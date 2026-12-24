@@ -109,13 +109,10 @@ motion.
 The tape's next stage, agreed with the user: 4. minidisc and finished artwork.
 The user's sketches resemble the OP-1 field's tape screens: draw our own.
 
-Stage 3 (machines, wear, calibration) passes the tests but has not run on a
-device. To do there: listen to each machine, and measure CPU while playing and
-recording with one, above all the coloured play synth, which reads each track
-four times. An earlier prototype of colour on both sides, with plain delays,
-cost about 5 points on a Pi 3B. The values in `lib/host/machines.lua` were
-chosen on paper and have not been judged by ear. `docs/img` has no pictures of
-the machines.
+Stage 3 (machines, wear, calibration) runs on a Pi 3B without xruns: a machine
+costs about 4 points of CPU on playback and 6.5 with recording, on top of a
+clean tape. The values in `lib/host/machines.lua` were chosen on paper and
+have not been judged by ear. `docs/img` has no pictures of the machines.
 
 What is left is hardware. Check the items above on a device (`test/run.lua`
 uses `page.select(label)`; on the device it is
@@ -125,8 +122,6 @@ exists outside the click test; one is needed to hear them.
 
 Smaller open items:
 
-- Starting a take on a signal (`take starts`, `signal level`), and lift and
-  drop, pass the tests but have not run on a device: it was off.
 - Compared with the OP-1 field's tape (its manual, for the user on
   2026-12-24), ours has no split, join or slide,
   tape speed or reverse, tempo grid, jump and count-in, or chop and break.
@@ -320,6 +315,16 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
   directories.
 - **Engine commands for the tape go through `FxRack.do`**: the engine can be
   up before the rack is.
+- **Closing the last SSH session can break JACK.** logind's `RemoveIPC` (on by
+  default) then deletes the semaphores and shared memory of user `we`. What
+  runs goes on, but the next `_norns.reset()` leaves norns-main in
+  `start-limit-hit`, as nothing can connect to JACK. Keep one session open
+  (`ssh -fN -M -S <socket>`) and pass its socket to every ssh, scp and rsync.
+  At the end restart norns-jack, norns-sclang and norns-main from a
+  `systemd-run --on-active` timer that fires after the logout. `loginctl
+  enable-linger we` would prevent it; that is the user's to decide.
+- **What the main bus holds depends on who asks when**: ahead of the rack a
+  synth hears sources that have already run in this block, before any effect.
 - **xruns at restart and script load are normal on some devices.** Judge a
   change by the per-minute count in `journalctl -u norns-jack` while idle and
   while exercising the rack.

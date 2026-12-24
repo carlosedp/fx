@@ -56,14 +56,16 @@ FxTape {
 		// each in two versions: clean, and coloured by a machine (see tone)
 		[false, true].do { |coloured|
 		SynthDef(this.defName(\fxTapePlay, coloured), { |out, direct, pos, start, frames, loop = 0, lo = 0, hi = 1, gate = 1, fade = 0.02,
-			wait = 0, thresh = 0.01|
+			wait = 0|
 			var env = EnvGen.kr(Env.asr(fade, 1, fade, \sine), gate, doneAction: 2);
 			// Phasor begins at its lower bound and an Impulse at time zero is
 			// no edge to it, so it is sent to `start` two samples in
 			var go = Sweep.ar(0, SampleRate.ir) > 1.5;
-			// waiting for a signal, the tape stands still until the main bus is
-			// louder than thresh; heard here one block late
-			var run = max(1 - wait, SetResetFF.ar(FxTape.over(InFeedback.ar(out, 2), thresh)));
+			// waiting for a signal, the tape stands still until the record synth
+			// has heard it; its word arrives here one block late. This synth must
+			// not listen for itself: ahead of the rack it can hear a source that
+			// the rack makes quieter or later.
+			var run = max(1 - wait, SetResetFF.ar(InFeedback.ar(pos + 2) > 0.5));
 			var end = Select.kr(loop, [frames, hi]);
 			var ph = Phasor.ar(go, K2A.ar(1) * run, lo * loop, Select.kr(loop, [1e9, hi]), start);
 			// a short dip hides the jump at the loop's ends and the tape's end
@@ -92,8 +94,11 @@ FxTape {
 				var env = EnvGen.ar(Env.asr(fade, 1, fade, \lin), gate, doneAction: 2) * (ph < frames);
 				var sig = In.ar(in, 2);
 				var run = max(1 - wait, SetResetFF.ar(FxTape.over(sig, thresh)));
+				Out.ar(pos + 2, run * wait);
 				env = env * Slew.ar(run, 300, 300);
-				SendReply.kr(HPZ1.kr(A2K.kr(run)) * wait > 0, '/fxTapeStart', A2K.kr(ph));
+				SendReply.kr(HPZ1.kr(A2K.kr(run)) * wait > 0, '/fxTapeStart', [0, A2K.kr(ph)]);
+				// where the take ends, its fade included
+				SendReply.kr(HPZ1.kr(gate) < 0, '/fxTapeStart', [1, A2K.kr(ph) + (fade * SampleRate.ir)]);
 				if(n == 1) { sig = [sig.sum * 0.5] };
 				if(coloured) { sig = this.magnetise(sig) };
 				\bufs.ir(0 ! n).asArray.do { |b, i|
@@ -187,7 +192,8 @@ FxTape {
 		tone = IdentityDictionary.new;
 		armed = [];
 		dirty = [];
-		posBus = Bus.audio(server, 2);
+		// two slots, each a position and the record synth's word to start
+		posBus = Bus.audio(server, 4);
 		directBus = Bus.audio(server, 2);
 		head = Group.new(FxRack.group, \addBefore);
 		directSynth = Synth.new(\fxTapeDirect, [\in, directBus, \out, FxRack.mainBus],
@@ -200,7 +206,11 @@ FxTape {
 			};
 		}, '/fxTape', server.addr);
 		startResponder = OSCFunc({ |msg|
-			if(recSynth.notNil and: { msg[1] == recSynth.nodeID }) { this.started(msg[3]) };
+			if(recSynth.notNil and: { msg[1] == recSynth.nodeID }) {
+				if(msg[3] == 0) { this.started(msg[4]) } {
+					this.event(\punched, msg[4].min(frames) / server.sampleRate);
+				};
+			};
 		}, '/fxTapeStart', server.addr);
 		inputResponder = OSCFunc({ |msg|
 			if(msg[1] == directSynth.nodeID) { this.event(\input, *msg[3..5]) };
@@ -282,7 +292,7 @@ FxTape {
 				\bufs, bufs.collect(_.bufnum), \start, start, \frames, frames,
 				\loop, loop, \lo, loopStart, \hi, loopEnd, \fade, fade,
 				\level, levels, \pan, pans,
-				\wait, thresh.notNil.binaryValue, \thresh, thresh ? 1
+				\wait, thresh.notNil.binaryValue
 			] ++ this.routes ++ tone.asPairs, head, \addToTail);
 		});
 		if(thresh.isNil) { playing = true; this.event(\playing, 1) };

@@ -455,8 +455,10 @@ norns, so the mod could offer it later.
   that would mean reading the files. Undo swaps them with the audio.
 - **Starting on a signal** happens in the synths, not in sclang, whose
   round trip would cost the attack. The record synth opens in the block where
-  the main bus passes the threshold; a stopped tape's play synth is there
-  already, standing still, and hears the bus one block later. Once open it
+  the main bus passes the threshold and tells the play synth over a bus: a
+  stopped tape's play synth is there already, standing still, and starts one
+  block later. It must not listen for itself, as ahead of the rack it can hear
+  a source that the rack makes quieter or later. Once open it
   stays open. Calling the wait off writes nothing and leaves undo alone.
 - **Lift and drop** copy between buffers off the audio thread, so a long clip
   takes no longer than a short one to the ear. The seams, 256 samples outside

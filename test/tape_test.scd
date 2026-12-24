@@ -45,6 +45,7 @@ fork { try {
 	}).send(s);
 	// stands in for an effect in the rack
 	SynthDef(\tapeHalf, { ReplaceOut.ar(0, In.ar(0, 2) * 0.5) }).send(s);
+	SynthDef(\tapeLate, { ReplaceOut.ar(0, In.ar(0, 2) * (Sweep.ar(0, 1) > 0.4)) }).send(s);
 	SynthDef(\tapeCap, { |buf| RecordBuf.ar(In.ar(0, 2), buf, loop: 0, doneAction: 2) }).send(s);
 	s.sync;
 
@@ -241,6 +242,23 @@ fork { try {
 	x = d.detectIndex { |v| v.abs > 0.02 } - 14400;
 	check.("from where the tape stood, on the first sound (% samples in)".format(x), (x >= 0) and: { x < 480 }
 		and: { peak.(d, 0, 14399) == 0 });
+	// the source fades out longer than the take, so its last sample is the take's
+	x = (last.(\punched)[1] * 48000) - (d.size - 1 - d.reverse.detectIndex { |v| v.abs > 1e-7 });
+	check.("and tells exactly where it ended (off by % samples)".format(x.round), x.abs < 200);
+	tape.undo;
+	settle.();
+	// the source comes before the tape's own synths, and the rack holds it back
+	tape.record(0.3, 0.05);
+	0.2.wait;
+	x = Synth(\tapeLate, [], FxRack.postGroup, \addBefore);
+	src = Synth(\tapeSrc, [], RootNode(s), \addToHead);
+	0.7.wait;
+	tape.stop;
+	src.set(\gate, 0);
+	x.free;
+	settle.();
+	x = (track.(3).detectIndex { |v| v.abs > 0.02 } ? 0) - 14400;
+	check.("a sound the rack holds back does not start the tape early (% samples in)".format(x), (x >= 0) and: { x < 480 });
 	tape.undo;
 	settle.();
 	tape.play(0);
