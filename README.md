@@ -271,9 +271,11 @@ again), through the **rack** like any other source, or not at all (**off**).
 | ------- | ---- |
 | E2 | move along the tape |
 | E3 | the track or pair to record; one step before track 1 is the tape itself |
-| K2 | play / stop; after a take, stop and go back to where it began; hold it to go to the start of the tape |
+| K2 | play / stop; the stop after a take goes back to where it began |
+| K2 held | go to the start of the tape |
 | K3 | record on / off; on the tape, its menu |
 | E3 one step past 3+4 | edit: K2 lifts, K3 drops |
+| K1 + E1 | speed, through slow into backwards |
 | K1 + E2, K1 + E3 | loop start, loop end |
 | K1 + K2 | loop on / off |
 | K1 + K3 | undo the last take; again to redo it |
@@ -315,6 +317,10 @@ pan, K2 where the track plays (direct, off, rack), K3 mute.
   Saturation, the record side's bandwidth and the minidisc's coding stay on the
   tape; the rest is heard on playback and changes with the machine. All are
   kept with each tape.
+- The tape runs at 25 to 200% of normal speed, forwards or backwards, for
+  playing and recording: a take made at half speed is an octave up at normal
+  speed. Changes glide. A take keeps the speed it began with, and speed is not
+  saved.
 - A take can wait for a signal: set `take starts` to `on signal` in the tape's
   menu, and the level under it. K3 then arms (a blinking ring); the tape stands
   still until something louder comes out of the rack, or, if it is playing,

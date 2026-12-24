@@ -254,9 +254,11 @@ rack, and its tracks can go back in.
 | ------- | ---- |
 | E2 | move along the tape |
 | E3 | the track or pair to record; one step before track 1 is the tape itself |
-| K2 | play / stop; after a take, stop and go back to where it began; hold it to go to the start of the tape |
+| K2 | play / stop; the stop after a take goes back to where it began |
+| K2 held | go to the start of the tape |
 | K3 | record on / off; on the tape, its menu |
 | E3 one step past 3+4 | edit: K2 lifts, K3 drops |
+| K1 + E1 | speed, through slow into backwards |
 | K1 + E2, K1 + E3 | loop start, loop end |
 | K1 + K2 | loop on / off |
 | K1 + K3 | undo the last take; again to redo it |
@@ -290,6 +292,19 @@ dropped, so pressing K3 again repeats it. The clip can go on another tape, and
 one track's clip can fill a pair. To copy without lifting use `copy to clip`
 in the tape menu. K1 + K3 takes back a lift or a drop.
 
+**Speed and reverse.** Hold K1 and turn E1: down to 25%, then backwards, up to
+200% either way, with a stop at 100%. Whatever is not normal shows at the
+right of the reels, and the play icon points the way the tape runs. The pitch
+goes with the speed, and changes glide as on a real transport. `speed` and
+`reverse` are in the tape menu too, and among the params for MIDI.
+
+Record at another speed and play at normal speed to change what you play: at
+50% it comes out an octave up and twice as fast, at 200% an octave down.
+Record with the tape running backwards, and it plays reversed. A slow tape
+holds less treble. A take keeps the speed it began with; a change made
+meanwhile comes after it. Backwards from the start of the tape, K2 begins at
+its end.
+
 **Machines.** `machine` in the tape menu chooses what the tape runs on. It is
 kept with the tape, and a new tape goes on the machine that is there.
 
@@ -315,7 +330,7 @@ puts everything back, and K2 returns to the menu.
 | record level | hotter saturates more; the loudness of quiet sounds stays |
 | bias | below 0 is bright and distorted, above 0 is dull |
 | azimuth error | a tilted playback head: highs go |
-| tape speed | half has less treble, more hiss and more drift; double the opposite. The pitch does not change |
+| built for speed | the speed the machine was made to run at: half has less treble, more hiss and more drift; double the opposite. The pitch does not change |
 | wow, flutter | slow and fast speed errors, as a share of the machine's own |
 | hiss, crosstalk | more or less than the machine's own |
 

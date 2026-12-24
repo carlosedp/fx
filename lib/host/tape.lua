@@ -39,12 +39,14 @@ local Tape = {
 }
 
 local ending = nil     -- how far a take had come that has just ended
+local backwards = false -- the running take goes backwards
 local take_from = nil  -- where the last take began, until a stop has returned there
 local returning = false -- the stop that was asked for goes back to it
 local before = nil     -- spans of the last take's tracks before it, for undo
 local take_at = nil    -- how far the running take has been drawn
 local seek_clock = nil
 local doomed = nil     -- a tape to delete once SC has let go of it
+local SLOWEST = 25     -- percent of normal speed
 local loading = false  -- the mix is being set from tape.lua
 local sent = {}        -- the machine's controls as SC has them
 
@@ -145,7 +147,12 @@ local function extend_take(to)
   local function add(a, b)
     for i in pairs(before) do Tape.spans[i] = add_span(Tape.spans[i], a, b) end
   end
-  if to < take_at then -- round the loop
+  if backwards and to > take_at then -- round the loop
+    add(params:get("fxh_tape_loop_start"), take_at)
+    add(to, params:get("fxh_tape_loop_end"))
+  elseif backwards then
+    add(to, take_at)
+  elseif to < take_at then
     add(take_at, params:get("fxh_tape_loop_end"))
     add(params:get("fxh_tape_loop_start"), to)
   else
@@ -323,7 +330,45 @@ local function loaded()
   return false
 end
 
-function Tape.play() if loaded() then engine.tape_play(Tape.at) end end
+--- The tape's speed: 1 is normal, below 0 is backwards.
+function Tape.speed()
+  return params:get("fxh_tape_speed") / 100 * (params:get("fxh_tape_reverse") == 2 and -1 or 1)
+end
+
+-- a take keeps its speed; a change made meanwhile is sent when it ends
+local function send_speed()
+  if Tape.recording or Tape.waiting then return end
+  local speed = Tape.speed()
+  if sent.speed ~= speed then
+    engine.tape_speed(speed)
+    sent.speed = speed
+  end
+end
+
+--- Turn the speed as one range, from backwards through slow to forwards. It
+-- stops at normal speed on the way.
+function Tape.turn_speed(d)
+  local percent = util.round(Tape.speed() * 100)
+  local at = percent > 0 and percent - SLOWEST or percent + SLOWEST - 1
+  at = util.clamp(at + d, SLOWEST - 201, 200 - SLOWEST)
+  local to = at >= 0 and at + SLOWEST or at - SLOWEST + 1
+  for _, normal in ipairs({ 100, -100 }) do
+    if (percent < normal and to > normal) or (percent > normal and to < normal) then to = normal break end
+  end
+  params:set("fxh_tape_speed", math.abs(to))
+  params:set("fxh_tape_reverse", to < 0 and 2 or 1)
+end
+
+-- backwards from the start of the tape means from its end
+local function ready_to_start()
+  if not loaded() then return false end
+  if not Tape.playing and Tape.speed() < 0 and Tape.at < 0.05 and params:get("fxh_tape_loop") == 1 then
+    Tape.at = Tape.length - 0.01
+  end
+  return true
+end
+
+function Tape.play() if ready_to_start() then engine.tape_play(Tape.at) end end
 
 --- Stop. The first stop after a take, or in the middle of one, goes back to
 -- where it began, so that the next play is heard from there.
@@ -336,7 +381,7 @@ function Tape.toggle() if Tape.playing then Tape.stop() else Tape.play() end end
 
 function Tape.record(on)
   if not on then engine.tape_rec(0, 0, 0) return end
-  if not loaded() then return end
+  if not ready_to_start() then return end
   local target = Tape.target()
   -- a stereo take is heard as it was recorded
   if #target == 2 then
@@ -524,9 +569,10 @@ local events = {
     if Tape.recording then
       keep_spans(Tape.target())
       take_at, ending = tonumber(a[2]) or Tape.at, nil
-      take_from = take_at
+      take_from, backwards = take_at, (sent.speed or 1) < 0
     else
       take_at, ending = nil, take_at
+      send_speed()
     end
     show()
   end,
@@ -534,14 +580,21 @@ local events = {
   punched = function(a)
     local to = tonumber(a[1])
     if not ending or not to then return end
-    if params:get("fxh_tape_loop") == 2 and ending <= params:get("fxh_tape_loop_end") then
+    local looped = params:get("fxh_tape_loop") == 2
+    if looped and backwards then
+      to = math.max(to, params:get("fxh_tape_loop_start"))
+    elseif looped and ending <= params:get("fxh_tape_loop_end") then
       to = math.min(to, params:get("fxh_tape_loop_end"))
     end
     take_at = ending
     extend_take(to)
     take_at, ending = nil, nil
   end,
-  waiting = function(a) Tape.waiting = a[1] == 1 show() end,
+  waiting = function(a)
+    Tape.waiting = a[1] == 1
+    send_speed()
+    show()
+  end,
   busy = function(a) Tape.busy = a[1] == 1 end,
   undo = function(a)
     Tape.can_undo = a[1] == 1
@@ -646,7 +699,7 @@ end
 
 function Tape.add_params()
   local seconds = controlspec.new(0, LENGTHS[#LENGTHS], 'lin', 0.01, 0, "s", 0.1 / LENGTHS[#LENGTHS])
-  params:add_group("fxh_tape", "tape", 25 + #Machines.calibration + TRACKS * 4)
+  params:add_group("fxh_tape", "tape", 27 + #Machines.calibration + TRACKS * 4)
   trigger("fxh_tape_choose", "load tape...", Tape.choose)
   trigger("fxh_tape_new", "new tape...", Tape.ask_new)
   params:add_option("fxh_tape_length", "new tape length", { "1 min", "3 min", "5:49" }, 2)
@@ -666,6 +719,12 @@ function Tape.add_params()
   params:set_action("fxh_tape_target", function(v) engine.tape_arm(TARGETS[v][1], TARGETS[v][2] or 0) end)
   params:add_option("fxh_tape_mode", "record mode", { "replace", "add" }, 1)
   params:set_action("fxh_tape_mode", function(v) engine.tape_add(v - 1) end)
+  params:add_control("fxh_tape_speed", "speed", controlspec.new(SLOWEST, 200, 'lin', 1, 100, "%", 1 / (200 - SLOWEST)))
+  params:add_option("fxh_tape_reverse", "reverse", { "off", "on" }, 1)
+  for _, id in ipairs({ "fxh_tape_speed", "fxh_tape_reverse" }) do
+    params:set_action(id, send_speed)
+    params:set_save(id, false) -- a tape starts out at normal speed
+  end
   params:add_option("fxh_tape_start", "take starts", { "at once", "on signal" }, 1)
   params:add_control("fxh_tape_threshold", "signal level", controlspec.new(-60, 0, 'lin', 1, -40, "dB", 1 / 60))
   params:add_option("fxh_tape_loop", "loop", { "off", "on" }, 1)
@@ -724,6 +783,7 @@ function Tape.start(redraw)
   end
   params:lookup_param("fxh_tape_target"):bang()
   params:lookup_param("fxh_tape_mode"):bang()
+  send_speed()
   local name = Tape.clean(params:get("fxh_tape_name"))
   if name and util.file_exists(dir_of(name)) then Tape.open(name) end
 end
@@ -734,7 +794,7 @@ function Tape.reset()
   Tape.save_mix()
   if seek_clock then clock.cancel(seek_clock) end
   seek_clock, doomed, before, take_at, ending = nil, nil, nil, nil, nil
-  take_from, returning = nil, false
+  take_from, returning, backwards = nil, false, false
   Tape.spans, Tape.muted, Tape.clip = { {}, {}, {}, {} }, {}, nil
   sent = {}
   for name in pairs(events) do Meter.handle("/fx/tape/" .. name, nil) end

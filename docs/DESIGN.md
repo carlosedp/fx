@@ -493,8 +493,24 @@ norns, so the mod could offer it later.
   into a tape a 32 bit index has no bits left for a fraction. While a track is
   recorded onto itself the offset is faded to zero, as the play head would
   otherwise read what the record head has just replaced.
-- **Tape speed changes the sound only**, not the pitch or the length of the
-  tape. Real varispeed and reverse are open.
+- **The machines' speed setting changes the sound only**, like a tape format.
+  How fast the tape moves is the transport's `speed`.
+- **Speed and reverse** have synth versions of their own (`...Vari`), used
+  when the speed is not 1. At normal speed positions stay whole, and playing,
+  recording and printing in place stay sample exact and cheap. Changing speed
+  in mid-play swaps the synth, which takes the position over from the old one's
+  bus; the way back to normal waits for the next play.
+- **A position in two parts.** From 2^23 samples on a 32 bit float has no room
+  for a fraction, so whole part and fraction are counted apart (`transport`)
+  and go over the bus apart. A tone at 0.7 times the speed is as clean 5:40
+  into a tape as at its start.
+- **Recording at any speed** (`write`): in each sample the tape passes no, one
+  or two places, and each gets the signal interpolated to that moment. Places
+  are written a block late, as a slow play head still reads around the place
+  that has just been passed. The filter against aliasing on a slow tape is
+  late by one place at any speed, which is taken back.
+- **A take has one speed.** Changing it during a take would swap the record
+  synth too. Lua holds the change back until the take has ended.
 - **Input level**: the direct synth, which always runs, also meters the main
   bus just before the direct tracks join: exactly what a take would hold.
 - **K3 is record, except on the tape's name**, where it opens the menu. The

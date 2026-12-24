@@ -108,7 +108,7 @@ motion.
 The four agreed stages of the tape are done; what is open is in the list below.
 The machines run on a Pi 3B without xruns: a tape machine costs about 4 points
 of CPU on playback and 6.5 with recording on top of a clean tape, the minidisc
-about 2 and 3. The values in `lib/host/machines.lua` were chosen on paper and
+about 2 and 3, any speed but normal about 4 and 8. The values in `lib/host/machines.lua` were chosen on paper and
 have not been judged by ear.
 
 What is left is hardware. Check the items above on a device (`test/run.lua`
@@ -119,9 +119,12 @@ exists outside the click test; one is needed to hear them.
 
 Smaller open items:
 
+- Tapes recorded before 2026-12-25 can show a take reaching to the end of the
+  tape, when it began away from 0 with the tape stopped: the lanes were drawn
+  from a false first position. The audio is right; only `spans` is not.
 - Compared with the OP-1 field's tape (its manual, for the user on
   2026-12-24), ours has no split, join or slide,
-  tape speed or reverse, tempo grid, jump and count-in, or chop and break.
+  tempo grid, jump and count-in, or chop and break.
 - A `clock.resume` "thread expected" error was seen once on a script load,
   and again on 2026-12-19 (once in a session, three times as norns-main was
   stopped for a restart). Cause not looked into. Leave core unpatched.
@@ -261,6 +264,11 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
 - **A restart can take two minutes** when some process holds up the stop of
   `norns-main` until systemd kills it after 90 s. Poll the REPL until it
   answers instead of sleeping a fixed time.
+- **A Phasor stands at its lower bound until `go`**, so nothing in the play
+  synth may act on the position in its first block: a report or an end check
+  there takes the tape to be at 0.
+- **Constants fold to booleans in SynthDefs**: `1 >= 0` is `true`, not a UGen,
+  and cannot be multiplied.
 - **An engine can put nodes after the rack.** Sines adds its output stage
   with `addToTail` and no target, which lands in the root group behind the
   rack. `/fx/tail` at `script_post_init` moves the rack to the tail; if a

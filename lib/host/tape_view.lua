@@ -9,6 +9,7 @@
 --   K3        record on / off, or wait for a signal; one step
 --             before track 1, on the tape, its menu
 --   E3 one step past 3+4 is for editing: K2 lifts, K3 drops
+--   K1 + E1   speed, through slow into backwards
 --   K1 + K2   loop on / off
 --   K1 + K3   undo the last take, and redo it
 --
@@ -63,6 +64,8 @@ local function menu_rows()
       { "wear", id = coloured and "fxh_tape_wear" or nil, off = not coloured },
       { "calibrate...", function() calibrating, menu = true, 1 end, stay = true, off = not coloured },
       { "record mode", id = "fxh_tape_mode" },
+      { "speed", id = "fxh_tape_speed" },
+      { "reverse", id = "fxh_tape_reverse" },
       { "take starts", id = "fxh_tape_start" },
       { "signal level", id = "fxh_tape_threshold" },
       { "loop starts here", function() Tape.loop_here("start") end },
@@ -193,10 +196,16 @@ local function turn_target(d)
   turned = now
 end
 
+--- Does the deck want E1 for itself? With K1 it is the speed.
+function Deck.takes_e1() return alt() and Tape.name ~= nil and not menu end
+
 function Deck.enc(n, d)
   if menu then menu_enc(n, d) return end
   Tape.note = nil
-  if n == 2 and alt() then
+  if n == 1 then
+    Tape.turn_speed(step(d, 1, 2))
+    if Tape.recording or Tape.waiting then Tape.note = "speed changes after the take" end
+  elseif n == 2 and alt() then
     Tape.move_loop("start", step(d, 0.1, 0.5))
   elseif n == 2 then
     Tape.locate(Tape.at + step(d, 0.25, 1))
@@ -486,6 +495,7 @@ end
 -- are lit while they are on.
 local ICONS = {
   play = { "##.....", "####...", "######.", "#######", "######.", "####...", "##....." },
+  back = { ".....##", "...####", ".######", "#######", ".######", "...####", ".....##" },
   record = { "..###..", ".#####.", "#######", "#######", "#######", ".#####.", "..###.." },
   wait = { "..###..", ".#...#.", "#.....#", "#.....#", "#.....#", ".#...#.", "..###.." },
   menu = { "#######", ".......", ".......", "#######", ".......", ".......", "#######" },
@@ -511,6 +521,7 @@ local function draw_keys()
   -- an open ring is a take that starts with a signal; it blinks while it waits
   if k3 == "record" and Tape.threshold() and not Tape.recording then k3 = "wait" end
   local lit = k2 == "play" and Tape.playing or k2 == "lift" and Tape.selection() ~= nil or k2 == "loop" and params:get("fxh_tape_loop") == 2
+  if k2 == "play" and Tape.speed() < 0 then k2 = "back" end
   draw_icon(k2, 13, lit and 15 or 5)
   lit = k3 == "record" and Tape.recording or k3 == "wait" and Tape.waiting and util.time() * 2 % 1 < 0.6 or k3 == "menu" or k3 == "drop" and Tape.clip ~= nil or k3 == "undo" and Tape.can_undo
   draw_icon(k3, 108, lit and 15 or 5)
@@ -591,6 +602,7 @@ function Deck.redraw()
     screen.text(Tape.name and string.sub(Tape.name, 1, 7) or "no tape")
   end
   local state = Tape.waiting and "armed" or Tape.busy and "saving" or Tape.name and not Tape.ready and "loading"
+    or Tape.speed() ~= 1 and util.round(Tape.speed() * 100) .. "%"
     or params:get("fxh_tape_mode") == 2 and "add"
   if state then
     screen.level(5)

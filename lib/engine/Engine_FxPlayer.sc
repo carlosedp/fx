@@ -43,6 +43,7 @@ Engine_FxPlayer : CroneEngine {
 		this.tapeCommand(\tape_drop, "iif", { |msg| tape.drop(msg[1..2].collect(_.asInteger), msg[3]) });
 		this.tapeCommand(\tape_tone, "sf", { |msg| tape.setTone(msg[1].asSymbol, msg[2]) });
 		this.tapeCommand(\tape_colour, "s", { |msg| tape.colour = msg[1].asSymbol });
+		this.tapeCommand(\tape_speed, "f", { |msg| tape.speed = msg[1] });
 		this.tapeCommand(\tape_rename, "s", { |msg| tape.rename(msg[1].asString) });
 	}
 

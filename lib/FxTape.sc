@@ -35,6 +35,8 @@ FxTape {
 	var <>onEvent;                    // function of (event, value ...)
 	var <>fade = 0.02, <>punch = 0.01;
 	var posBus, directBus, head, directSynth, playSynth, recSynth, recTracks;
+	var <speed = 1;                   // -2 to 2, never slower than a quarter
+	var vari = false;                 // is the play synth one that can change speed?
 	var slot = 0, dirty, responder, inputResponder, startResponder;
 
 	*initClass { jobs = List.new }
@@ -54,9 +56,12 @@ FxTape {
 
 	*addDefs { |server|
 		// each in three versions: clean, and coloured by a tape machine or by a
-		// disc recorder (see tone)
-		[\none, \tape, \disc].do { |colour|
-		SynthDef(this.defName(\fxTapePlay, colour), { |out, direct, pos, start, frames, loop = 0, lo = 0, hi = 1, gate = 1, fade = 0.02,
+		// disc recorder (see tone); and each of these for normal speed and for
+		// any (vari): at normal speed positions are whole numbers, and what is
+		// played and recorded is exact
+		[[\none, \tape, \disc], [false, true]].allTuples.do { |version|
+		var colour = version[0], vari = version[1];
+		SynthDef(this.defName(\fxTapePlay, colour, vari), { |out, direct, pos, start, frames, loop = 0, lo = 0, hi = 1, gate = 1, fade = 0.02,
 			wait = 0|
 			var env = EnvGen.kr(Env.asr(fade, 1, fade, \sine), gate, doneAction: 2);
 			// Phasor begins at its lower bound and an Impulse at time zero is
@@ -66,47 +71,62 @@ FxTape {
 			// has heard it; its word arrives here one block late. This synth must
 			// not listen for itself: ahead of the rack it can hear a source that
 			// the rack makes quieter or later.
-			var run = max(1 - wait, SetResetFF.ar(InFeedback.ar(pos + 2) > 0.5));
+			var run = max(1 - wait, SetResetFF.ar(InFeedback.ar(pos + 1) > 0.5));
 			var end = Select.kr(loop, [frames, hi]);
-			var ph = Phasor.ar(go, K2A.ar(1) * run, lo * loop, Select.kr(loop, [1e9, hi]), start);
+			var move = if(vari) { this.transport(go, run, loop, lo, hi, start) } {
+				[Phasor.ar(go, K2A.ar(1) * run, lo * loop, Select.kr(loop, [1e9, hi]), start), 0, 1]
+			};
+			var ph = move[0], f = move[1], step = move[2];
 			// a short dip hides the jump at the loop's ends and the tape's end
-			var edge = ((end - ph) / 128).clip(0, 1) * max(1 - loop, ((ph - lo) / 128).clip(0, 1));
+			var edge = ((end - ph) / 128).clip(0, 1) * max((1 - loop) * if(vari) { step >= 0 } { 1 }, ((ph - (lo * loop)) / 128).clip(0, 1));
 			var sig = switch(colour,
-				\tape, { this.reproduce(\bufs.ir(0 ! 4), ph) },
-				\disc, { this.decode(\bufs.ir(0 ! 4), ph) },
-				{ \bufs.ir(0 ! 4).collect { |b| BufRd.ar(1, b, ph, 0, 1) } }
+				\tape, { this.reproduce(\bufs.ir(0 ! 4), ph, f) },
+				\disc, { this.decode(\bufs.ir(0 ! 4), ph, if(vari) { f }) },
+				{ this.read(\bufs.ir(0 ! 4), ph, if(vari) { f }) }
 			);
 			var pan = Lag.kr(\pan.kr(0 ! 4), 0.03);
-			var ended = A2K.kr(ph) >= end * (1 - loop);
+			var ended = max(A2K.kr(ph) >= end, if(vari) {
+				// not before `go` has put it at its start
+				(A2K.kr(ph) <= 0) * (A2K.kr(step) < 0) * A2K.kr(go)
+			} { 0 }) * (1 - loop);
 			sig = sig * edge * env * Slew.ar(run, 300, 300) * Lag.kr(\level.kr(1 ! 4), 0.03);
 			ReplaceOut.ar(pos, ph);
+			if(vari) { ReplaceOut.ar(pos + 2, [f, step]) };
 			// unity gain at the centre, so a centred track bounced to one
 			// track (the mean of both sides) keeps its level
 			[[out, \toRack], [direct, \toDirect]].do { |x|
 				var s = sig * Lag.kr(NamedControl.kr(x[1], 0 ! 4), 0.02);
 				Out.ar(x[0], [(s * (1 - pan).min(1)).sum, (s * (1 + pan).min(1)).sum]);
 			};
-			SendReply.kr(Impulse.kr(15) + (HPZ1.kr(ended) > 0) + (HPZ1.kr(gate) < 0), '/fxTape',
+			// no report before the position has jumped to its start
+			SendReply.kr((Impulse.kr(15) * A2K.kr(go)) + (HPZ1.kr(ended) > 0) + (HPZ1.kr(gate) < 0), '/fxTape',
 				[A2K.kr(ph), ended] ++ A2K.kr(Amplitude.ar(sig, 0.005, 0.3)));
 		}).send(server);
 
 		[1, 2].do { |n|
-			SynthDef(this.defName("fxTapeRec" ++ n, colour), { |in, pos, frames, add = 0, gate = 1, fade = 0.01,
+			SynthDef(this.defName("fxTapeRec" ++ n, colour, vari), { |in, pos, frames, add = 0, gate = 1, fade = 0.01,
 				wait = 0, thresh = 0.01|
 				var ph = In.ar(pos);
-				var env = EnvGen.ar(Env.asr(fade, 1, fade, \lin), gate, doneAction: 2) * (ph < frames);
+				var env = EnvGen.ar(Env.asr(fade, 1, fade, \lin), gate, doneAction: if(vari) { 0 } { 2 }) * (ph < frames);
+				var step = if(vari) { In.ar(pos + 3) } { 1 };
 				var sig = In.ar(in, 2);
 				var run = max(1 - wait, SetResetFF.ar(FxTape.over(sig, thresh)));
-				Out.ar(pos + 2, run * wait);
+				Out.ar(pos + 1, run * wait);
 				env = env * Slew.ar(run, 300, 300);
 				SendReply.kr(HPZ1.kr(A2K.kr(run)) * wait > 0, '/fxTapeStart', [0, A2K.kr(ph)]);
 				// where the take ends, its fade included
-				SendReply.kr(HPZ1.kr(gate) < 0, '/fxTapeStart', [1, A2K.kr(ph) + (fade * SampleRate.ir)]);
+				SendReply.kr(HPZ1.kr(gate) < 0, '/fxTapeStart', [1, A2K.kr(ph) + (fade * SampleRate.ir * if(vari) { A2K.kr(step) } { 1 })]);
 				if(n == 1) { sig = [sig.sum * 0.5] };
 				sig = switch(colour, \tape, { this.magnetise(sig) }, \disc, { this.encode(sig) }, { sig });
+				if(vari) {
+					this.write(\bufs.ir(0 ! n).asArray, sig, ph, In.ar(pos + 2), step, env, Lag.kr(add, 0.02));
+					// what is written comes a little late: see write
+					EnvGen.kr(Env.asr(0, 1, fade + 0.01), gate, doneAction: 2);
+				} {
 				\bufs.ir(0 ! n).asArray.do { |b, i|
 					var old = BufRd.ar(1, b, ph, 0, 1);
 					BufWr.ar((old * (1 - (env * (1 - Lag.kr(add, 0.02))))) + (sig[i] * env), b, ph, 0);
+				};
 				};
 			}).send(server);
 		};
@@ -137,14 +157,91 @@ FxTape {
 		}).send(server);
 	}
 
-	*defName { |name, colour| ^(name ++ (tape: "Tone", disc: "Disc").atFail(colour, "")).asSymbol }
+	*defName { |name, colour, vari = false|
+		^(name ++ (tape: "Tone", disc: "Disc").atFail(colour, "") ++ if(vari) { "Vari" } { "" }).asSymbol
+	}
+
+	// The tape moving at any speed, also backwards: the whole part of the
+	// position, its fraction, and the step from the last sample to this one.
+	// Two counters: far into a tape a 32 bit position has no bits left for a
+	// fraction. The first one wraps between 0 and 1, and the second counts its
+	// wraps, a sample later.
+	*transport { |go, run, loop, lo, hi, start|
+		var rate = K2A.ar(VarLag.kr(\speed.kr(1), 0.15, start: \speedFrom.ir(1))) * run;
+		var f = Phasor.ar(DC.ar(0), rate, 0, 1);
+		var last = Delay1.ar(f);
+		var wraps = (Delay1.ar(rate) - (f - last)).round;
+		// taking over from a synth that plays, at the place where that one is
+		var from = \from.ir(-1);
+		var at = Select.kr(from >= 0, [start, A2K.kr(In.ar(from.max(0))) + 2]);
+		var whole = Phasor.ar(go, wraps, Select.kr(loop, [-1e6, lo]), Select.kr(loop, [1e9, hi]), at);
+		^[whole, last, Delay1.ar(Delay1.ar(rate))];
+	}
+
+	// four-point weights for a place f after the second point
+	*weights { |f|
+		^[
+			f * ((f * (1 - (f * 0.5))) - 0.5),
+			1 + (f * f * ((f * 1.5) - 2.5)),
+			f * (0.5 + (f * (2 - (f * 1.5)))),
+			f * f * ((f * 0.5) - 0.5)
+		];
+	}
+
+	// at a whole position, or with a fraction on top
+	*read { |bufs, at, f|
+		var weights = f !? { this.weights(f) };
+		^bufs.collect { |b|
+			if(f.isNil) { BufRd.ar(1, b, at, 0, 1) } {
+				weights.collect { |w, i| BufRd.ar(1, b, at + (i - 1), 0, 1) * w }.sum;
+			};
+		};
+	}
+
+	// Record at any speed up to 2: every place the tape has passed since the
+	// last sample, none, one or two, gets the signal as it was at that moment.
+	*write { |bufs, sig, ph, f, step, env, add|
+		var size = step.abs.max(0.001), back = step < 0;
+		var passed = (step - (f - Delay1.ar(f))).round.abs;
+		var since = (back * (1 - f)) + ((1 - back) * f);
+		// All of it a block late: on a slow tape the play head would otherwise
+		// still be reading around the place that has just been replaced.
+		var late = { |x| DelayN.ar(x, 0.02, ControlDur.ir + (0.5 * SampleDur.ir)) };
+		var ready = Sweep.ar(0, SampleRate.ir) > (ControlDur.ir * SampleRate.ir * 2);
+		var e, i1, i2, one, two, place;
+		// A slow tape holds less treble. These filters are late by one place on
+		// the tape at any speed (0.225 / cut seconds each), so what they let
+		// through belongs one place back.
+		var slow = A2K.kr(size), cut = (slow * 0.45 * SampleRate.ir).min(20000);
+		var ahead = back * 2 - 1;
+		var first = ph + back + ((slow < 0.99) * ahead), second = first + ahead;
+		sig = sig.collect { |x| Select.ar(slow < 0.99, [x, LPF.ar(LPF.ar(x, cut), cut)]) };
+		e = late.(env) * ready;
+		passed = late.(passed) * ready;
+		one = max(passed > 0.5, Impulse.ar(0));
+		two = passed > 1.5;
+		i1 = Select.ar(ready, [ph.max(0), late.(first)]);
+		i2 = late.(second);
+		place = Gate.ar(i1, one);
+		bufs.do { |b, i|
+			var was = Delay1.ar(sig[i]);
+			var mix = [[i1, 0], [i2, 1]].collect { |x|
+				var new = late.(sig[i] - ((sig[i] - was) * ((since + x[1]) / size).clip(0, 1)));
+				(BufRd.ar(1, b, x[0], 0, 1) * (1 - (e * (1 - add)))) + (new * e);
+			};
+			// between two places the last one is written again, unchanged
+			var held = Gate.ar(mix[0], one);
+			BufWr.ar(held, b, place, 0);
+			BufWr.ar(Select.ar(two, [held, mix[1]]), b, Select.ar(two, [place, i2]), 0);
+		};
+	}
 
 	// What a machine does is set by named controls, sent as they are by the
 	// Lua side (machines.lua), which knows the machines and their calibration.
 	//
 	// Playback, not on the tape itself: speed errors, dropouts, crosstalk,
 	// hiss, head bump and bandwidth.
-	*reproduce { |bufs, ph|
+	*reproduce { |bufs, ph, f = 0|
 		// Speed errors move the place that is read, in samples around the true
 		// one, rather than a delay line's tap: nothing is late, and nothing is
 		// missing when the tape starts. The whole part goes into the index and
@@ -153,17 +250,9 @@ FxTape {
 		var wow = (SinOsc.kr(0.55 + LFNoise2.kr(0.2, 0.1), 0, 0.7) + LFNoise2.kr(0.9, 0.5)) * \wow.kr(0);
 		var flutter = (SinOsc.kr(7.1, 0, 0.6) + SinOsc.kr(11.3, 0, 0.25) + LFNoise2.kr(18, 0.3)) * \flutter.kr(0);
 		// still: see FxTape.printing
-		var off = K2A.ar((wow + flutter) * (1 - Lag.kr(\still.kr(0), 0.02)));
-		var whole = off.floor, f = off - whole;
-		var weights = [
-			f * ((f * (1 - (f * 0.5))) - 0.5),
-			1 + (f * f * ((f * 1.5) - 2.5)),
-			f * (0.5 + (f * (2 - (f * 1.5)))),
-			f * f * ((f * 0.5) - 0.5)
-		];
-		var sig = bufs.collect { |b|
-			weights.collect { |w, i| BufRd.ar(1, b, ph + whole + (i - 1), 0, 1) * w }.sum;
-		};
+		var off = K2A.ar((wow + flutter) * (1 - Lag.kr(\still.kr(0), 0.02))) + f;
+		var whole = off.floor;
+		var sig = this.read(bufs, ph + whole, off - whole);
 		sig = sig * (1 - (Decay2.kr(Dust.kr(\drops.kr(0) ! 4), 0.008, 0.07) * 1.2).min(0.9));
 		sig = sig + ([sig[1], sig[0] + sig[2], sig[1] + sig[3], sig[2]] * \xtalk.kr(0));
 		sig = sig + WhiteNoise.ar(\hiss.kr(0) ! 4);
@@ -185,7 +274,7 @@ FxTape {
 	// A disc plays what is on it, except where it cannot be read: then the last
 	// frame repeats, as the player has nothing else. All tracks skip together:
 	// there is one laser.
-	*decode { |bufs, ph|
+	*decode { |bufs, ph, f|
 		var frame = 2048, fade = 48;
 		// longer than the longest skip; no other one starts meanwhile
 		var busy = Trig1.ar(Dust.ar(\skips.kr(0)) * (1 - \still.kr(0)), 0.5);
@@ -199,7 +288,7 @@ FxTape {
 		var dip = ((t - t.round(frame)).abs / fade).min(1);
 		var near = skipping * (t < (count * frame + fade));
 		var at = ph - (inside * ((t / frame).floor + 1) * frame);
-		^bufs.collect { |b| BufRd.ar(1, b, at, 0, 1) } * (1 - (near * (1 - dip)));
+		^this.read(bufs, at, f) * (1 - (near * (1 - dip)));
 	}
 
 	// Recording to disc: a hard ceiling, and lossy coding, imitated by what it
@@ -226,15 +315,16 @@ FxTape {
 		tone = IdentityDictionary.new;
 		armed = [];
 		dirty = [];
-		// two slots, each a position and the record synth's word to start
-		posBus = Bus.audio(server, 4);
+		// two slots: position, the record synth's word to start, and for vari
+		// the position's fraction and the step
+		posBus = Bus.audio(server, 8);
 		directBus = Bus.audio(server, 2);
 		head = Group.new(FxRack.group, \addBefore);
 		directSynth = Synth.new(\fxTapeDirect, [\in, directBus, \out, FxRack.mainBus],
 			FxRack.postGroup, \addToTail);
 		responder = OSCFunc({ |msg|
 			if(playSynth.notNil and: { msg[1] == playSynth.nodeID }) {
-				position = msg[3].min(frames);
+				position = msg[3].clip(0, frames);
 				this.event(\pos, position / server.sampleRate, *msg[5..8]);
 				if(msg[4] > 0) { this.stop; position = 0; this.event(\pos, 0, 0, 0, 0, 0) };
 			};
@@ -242,7 +332,7 @@ FxTape {
 		startResponder = OSCFunc({ |msg|
 			if(recSynth.notNil and: { msg[1] == recSynth.nodeID }) {
 				if(msg[3] == 0) { this.started(msg[4]) } {
-					this.event(\punched, msg[4].min(frames) / server.sampleRate);
+					this.event(\punched, msg[4].clip(0, frames) / server.sampleRate);
 				};
 			};
 		}, '/fxTapeStart', server.addr);
@@ -310,19 +400,25 @@ FxTape {
 	}
 
 	// thresh: stand still until the main bus is louder than this
-	play { |seconds, thresh|
-		var start, old = playSynth;
+	// from: the speed at which the tape plays already; the new synth goes on
+	// from the very place
+	play { |seconds, thresh, from|
+		var start, old = playSynth, oldBus = this.slotBus;
 		if(bufs.isNil) { ^this };
 		start = (seconds !? { (seconds * server.sampleRate).round } ? position).clip(0, frames - 1);
-		if(loop > 0 and: { (start < loopStart) or: { start >= loopEnd } }) { start = loopStart };
+		if(loop > 0 and: { (start < loopStart) or: { start >= loopEnd } }) {
+			start = if(speed < 0) { loopEnd - 1 } { loopStart };
+		};
 		this.punchOut;
+		vari = speed != 1 or: { from.notNil };
 		position = start;
 		// its own position bus: a synth still fading out keeps the other one
 		slot = 1 - slot;
 		server.makeBundle(nil, {
 			old !? { old.set(\gate, 0) };
-			playSynth = Synth.new(this.class.defName(\fxTapePlay, colour), [
-				\out, FxRack.mainBus, \direct, directBus, \pos, posBus.index + slot,
+			playSynth = Synth.new(this.class.defName(\fxTapePlay, colour, vari), [
+				\out, FxRack.mainBus, \direct, directBus, \pos, this.slotBus,
+				\speed, speed, \speedFrom, from ? speed, \from, if(from.notNil) { oldBus } { -1 },
 				\bufs, bufs.collect(_.bufnum), \start, start, \frames, frames,
 				\loop, loop, \lo, loopStart, \hi, loopEnd, \fade, fade,
 				\level, levels, \pan, pans,
@@ -330,6 +426,19 @@ FxTape {
 			] ++ this.routes ++ tone.asPairs, head, \addToTail);
 		});
 		if(thresh.isNil) { playing = true; this.event(\playing, 1) };
+	}
+
+	slotBus { ^posBus.index + (slot * 4) }
+
+	// 1 is normal, below 0 is backwards. A take keeps the speed it began with.
+	speed_ { |value|
+		var was = speed;
+		value = value.sign * value.abs.clip(0.25, 2);
+		if(recording or: { waiting } or: { value == speed } or: { value == 0 }) { ^this };
+		speed = value;
+		if(playing) {
+			if(vari) { playSynth.set(\speed, speed) } { this.play(from: was) };
+		};
 	}
 
 	stop {
@@ -354,8 +463,8 @@ FxTape {
 			recTracks = armed;
 			recording = thresh.isNil;
 			waiting = thresh.notNil;
-			synth = Synth.new(this.class.defName("fxTapeRec" ++ recTracks.size, colour), [
-				\in, FxRack.mainBus, \pos, posBus.index + slot, \frames, frames,
+			synth = Synth.new(this.class.defName("fxTapeRec" ++ recTracks.size, colour, vari), [
+				\in, FxRack.mainBus, \pos, this.slotBus, \frames, frames,
 				\bufs, recTracks.collect { |t| bufs[t - 1].bufnum }, \add, this.adding, \fade, punch,
 				\wait, thresh.notNil.binaryValue, \thresh, thresh ? 1
 			] ++ tone.asPairs, directSynth, \addBefore);
@@ -376,8 +485,8 @@ FxTape {
 			position = pos;
 			if(playing.not) { playing = true; this.event(\playing, 1) };
 			this.reroute;
-			this.event(\waiting, 0);
 			this.event(\recording, 1, position / server.sampleRate);
+			this.event(\waiting, 0);
 		} {
 			// it came just as the wait was called off: a trace may be on tape
 			dirty = dirty.union(recTracks);
