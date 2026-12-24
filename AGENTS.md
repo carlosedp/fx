@@ -94,7 +94,7 @@ motion.
     instance of the rack page (`Page.new`), and the meters are a shared
     module (`lib/meter.lua`).
 
-11. The tape, stages 1 and 2 (branch `tape-machine`; `lib/FxTape.sc`,
+11. The tape, stages 1 to 3 (branch `tape-machine`; `lib/FxTape.sc`,
     `lib/host/tape.lua`, `tape_view.lua`, TAPE and TRACKS pages): four tracks, direct and rack returns,
     replace and add, undo, tapes on disk. See "The tape" in the design. The
     tape test passes locally and on a Pi 3B, and the script was driven there
@@ -106,14 +106,16 @@ motion.
 
 ## Next
 
-The tape's next stages, agreed with the user: 3. machines (studio, vintage, cassette) with a wear amount and a
-calibration page, one DSP with different settings, saturation and bandwidth
-printed on record, wow, flutter, hiss and dropouts on playback; 4. minidisc
-and the artwork. The user's sketches resemble the OP-1 field's tape screens:
-draw our own. A wow delay on playback has a mean delay, which must be read
-ahead or printing in place shifts. A prototype of colour on both sides cost
-about 5 points of CPU on a Pi 3B.
+The tape's next stage, agreed with the user: 4. minidisc and finished artwork.
+The user's sketches resemble the OP-1 field's tape screens: draw our own.
 
+Stage 3 (machines, wear, calibration) passes the tests but has not run on a
+device. To do there: listen to each machine, and measure CPU while playing and
+recording with one, above all the coloured play synth, which reads each track
+four times. An earlier prototype of colour on both sides, with plain delays,
+cost about 5 points on a Pi 3B. The values in `lib/host/machines.lua` were
+chosen on paper and have not been judged by ear. `docs/img` has no pictures of
+the machines.
 
 What is left is hardware. Check the items above on a device (`test/run.lua`
 uses `page.select(label)`; on the device it is

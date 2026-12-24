@@ -466,6 +466,24 @@ norns, so the mod could offer it later.
   held in memory, not in a file, and outlives a change of tape.
 - **E3 passes tracks on its way** to the tape or to editing. The one it rested
   on before that turn stays chosen.
+- **Machines** are one DSP with different settings. `lib/host/machines.lua`
+  turns machine, calibration and wear into the values of named synth controls
+  and SC applies them without knowing the machines. Saturation, bias and the
+  record bandwidth are in the record synth, so they are printed; speed errors,
+  dropouts, crosstalk, hiss, head bump and playback bandwidth are in the play
+  synth. Wear is a control on every machine rather than a machine of its own.
+- **Clean stays clean**: each synth exists in a plain and a coloured version
+  (`...Tone`), so an uncoloured tape costs nothing extra and is bit exact.
+  Changing between the two while playing restarts the synths and ends a take.
+- **Wow without latency**: the place that is read moves around the true one
+  instead of a delay line's tap, which would have a mean delay and shift
+  whatever is printed. The whole part of the offset goes into the buffer
+  index and the fraction into a cubic interpolation done in the synth: far
+  into a tape a 32 bit index has no bits left for a fraction. While a track is
+  recorded onto itself the offset is faded to zero, as the play head would
+  otherwise read what the record head has just replaced.
+- **Tape speed changes the sound only**, not the pitch or the length of the
+  tape. Real varispeed and reverse are open.
 - **Input level**: the direct synth, which always runs, also meters the main
   bus just before the direct tracks join: exactly what a take would hold.
 - **K3 is record, except on the tape's name**, where it opens the menu. The

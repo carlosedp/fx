@@ -276,6 +276,67 @@ fork { try {
 	settle.();
 	tape.add = 0;
 
+	// machines: a quiet tone keeps its level, a loud one is squashed
+	src.set(\gate, 0);
+	tape.coloured = true;
+	[\drive, 1.5, \asym, 0.1, \emph, 4, \recLp, 15000, \low, 30].pairsDo { |k, v| tape.setTone(k, v) };
+	x = [0.02, 0.8].collect { |amp|
+		src = Synth(\tapeSrc, [\amp, amp, \freq, 330], FxRack.group, \addBefore);
+		tape.arm([3, 4]);
+		tape.play(0);
+		tape.record;
+		0.5.wait;
+		tape.stop;
+		src.set(\gate, 0);
+		settle.();
+		c = track.(3);
+		peak.(c, 9600, 19200) / amp;
+	};
+	check.("a machine keeps quiet sounds (%) and saturates loud ones (%)".format(*x.round(0.01)),
+		(x[0] - 1).abs < 0.12 and: { x[1] < 0.8 });
+	check.("without clicks (step %)".format(maxStep.(c).round(0.001)), maxStep.(c) < 0.08);
+	tape.setTrack(3, \return, 1);
+	tape.setTrack(4, \return, 0);
+	// what the tape plays, by bouncing it to track 1 with a clean record side
+	y = { |...pairs|
+		pairs.pairsDo { |k, v| tape.setTone(k, v) };
+		[\drive, 0.01, \asym, 0, \emph, 0, \recLp, 20000, \low, 5].pairsDo { |k, v| tape.setTone(k, v) };
+		tape.arm([1]);
+		tape.play(0);
+		tape.record;
+		0.5.wait;
+		tape.stop;
+		settle.();
+		track.(1);
+	};
+	d = y.();
+	x = differs.(c, d, 1, 9600, 19200);
+	check.("a machine with everything at zero plays the tape in place (error %)".format(x.round(0.001)), x < 0.09);
+	first = y.(\wow, 40, \flutter, 2);
+	x = differs.(d, first, 1, 4800, 19200);
+	check.("wow moves it about (difference %)".format(x.round(0.01)), x > 0.1 and: { maxStep.(first) < 0.08 });
+	tape.arm([3]);
+	tape.play(0);
+	0.1.wait;
+	tape.record;
+	0.4.wait;
+	tape.stop;
+	settle.();
+	x = differs.(c, track.(3), 1, 9600, 19200);
+	check.("but not a track that is printed onto itself (error %)".format(x.round(0.001)), x < 0.09);
+	tape.setTrack(3, \return, 0);
+	tape.setTrack(4, \return, 0);
+	tape.erase([2]);
+	settle.();
+	tape.setTrack(2, \return, 1);
+	first = y.(\wow, 0, \flutter, 0, \hiss, 0.01);
+	check.("a blank track hisses (peak %)".format(peak.(first, 9600, 19200).round(0.001)),
+		(peak.(first, 9600, 19200) > 0.001) and: { peak.(first, 9600, 19200) < 0.02 });
+	[1, 2, 3, 4].do { |t| tape.setTrack(t, \return, 2) };
+	tape.setTone(\hiss, 0);
+	tape.coloured = false;
+	src = Synth(\tapeSrc, [\amp, 0.1, \freq, 330], FxRack.group, \addBefore);
+
 	tape.setLoop(1, 0.5, 0.8);
 	tape.play(0);
 	0.75.wait;

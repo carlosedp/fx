@@ -306,6 +306,12 @@ pan, K2 where the track plays (direct, off, rack), K3 mute.
   off the chosen tracks. Drop puts it where the tape is, on any track or pair,
   or on another tape; dropping again repeats it. The menu can also copy
   without lifting. Undo takes back a lift or a drop.
+- `machine` in the tape's menu is what the tape runs on: `clean` (the default,
+  no colour), `studio`, `vintage` or `cassette`. `wear` ages it, and
+  `calibrate...` has record level, bias, azimuth, speed, wow, flutter, hiss and
+  crosstalk. Saturation and the record side's bandwidth stay on the tape; the
+  rest is heard on playback and changes with the machine. All are kept with
+  each tape.
 - A take can wait for a signal: set `take starts` to `on signal` in the tape's
   menu, and the level under it. K3 then arms (a blinking ring); the tape stands
   still until something louder comes out of the rack, or, if it is playing,

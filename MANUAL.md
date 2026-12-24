@@ -289,6 +289,36 @@ dropped, so pressing K3 again repeats it. The clip can go on another tape, and
 one track's clip can fill a pair. To copy without lifting use `copy to clip`
 in the tape menu. K1 + K3 takes back a lift or a drop.
 
+**Machines.** `machine` in the tape menu chooses what the tape runs on. It is
+kept with the tape, and a new tape goes on the machine that is there.
+
+| machine | sounds like |
+| ------- | ----------- |
+| clean | exactly what was recorded |
+| studio | a large open-reel machine in good order: slight saturation, very little hiss |
+| vintage | an old one: more bass, softer highs, saturates earlier, drifts a little |
+| cassette | a four-track cassette recorder: narrow, hissy, compressed, unsteady, and the tracks leak into each other |
+
+`wear` makes any of them worse: speed drifts, highs fade, hiss rises and the
+sound drops out now and then.
+
+`calibrate...` opens the machine. E2 and E3 work as in the menu, `as built`
+puts everything back, and K2 returns to the menu.
+
+| setting | does |
+| ------- | ---- |
+| record level | hotter saturates more; the loudness of quiet sounds stays |
+| bias | below 0 is bright and distorted, above 0 is dull |
+| azimuth error | a tilted playback head: highs go |
+| tape speed | half has less treble, more hiss and more drift; double the opposite. The pitch does not change |
+| wow, flutter | slow and fast speed errors, as a share of the machine's own |
+| hiss, crosstalk | more or less than the machine's own |
+
+Record level, bias, saturation and the record side's bandwidth are printed on
+the tape with a take, so choose them before it. The rest is heard on playback and can be changed at any
+time. Bouncing prints it, and every bounce adds more, as on a real machine.
+Wow and flutter pause while a track is recorded onto itself through the rack.
+
 **Start on the first sound.** In the tape menu set `take starts` to `on
 signal`. The record icon becomes a ring. K3 arms the tape: the ring blinks and
 the tape stands still until the sound leaving the rack is louder than `signal

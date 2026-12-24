@@ -19,6 +19,7 @@
 local Meter = require 'fx/lib/meter'
 local Player = require 'fx/lib/host/player'
 local Tape = require 'fx/lib/host/tape'
+local Machines = require 'fx/lib/host/machines'
 
 local TRACKS = 4
 local HOLD = 0.5 -- seconds K2 is held to go back to the start
@@ -39,14 +40,28 @@ end
 local menu = nil -- the selected row while it is open
 local on = "tracks" -- where E3 is: "tape", "tracks" or "edit"
 
+local calibrating = false -- the menu shows the calibration
+
+local function calibration_rows()
+  local rows = {}
+  for _, c in ipairs(Machines.calibration) do table.insert(rows, { c[2], id = "fxh_tape_cal_" .. c[1] }) end
+  table.insert(rows, { "as built", Tape.reset_calibration, stay = true })
+  return rows
+end
+
 local function menu_rows()
+  if calibrating then return calibration_rows() end
   local rows = {
     { "load tape...", Tape.choose },
     { "new tape...", Tape.ask_new },
     { "new tape length", id = "fxh_tape_length" },
   }
   if Tape.name then
+    local coloured = params:get("fxh_tape_machine") > 1
     for _, row in ipairs({
+      { "machine", id = "fxh_tape_machine" },
+      { "wear", id = coloured and "fxh_tape_wear" or nil, off = not coloured },
+      { "calibrate...", function() calibrating, menu = true, 1 end, stay = true, off = not coloured },
       { "record mode", id = "fxh_tape_mode" },
       { "take starts", id = "fxh_tape_start" },
       { "signal level", id = "fxh_tape_threshold" },
@@ -69,11 +84,17 @@ end
 local function menu_key(n)
   local row = menu_rows()[menu]
   -- closed, the cursor is back on a track: K3 records again
-  if n == 2 then
+  if n == 2 and calibrating then
+    calibrating, menu = false, 6
+  elseif n == 2 then
     menu, on = nil, "tracks"
+  elseif row.off then
+    return
   elseif n == 3 and row.id then
     local p = params:lookup_param(row.id)
     if p.count then params:set(row.id, params:get(row.id) % p.count + 1) end
+  elseif n == 3 and row.stay then
+    row[2]()
   elseif n == 3 then
     menu, on = nil, "tracks"
     row[2]()
@@ -95,7 +116,7 @@ local function draw_menu()
   local first = util.clamp(menu - 3, 0, math.max(0, #rows - shown))
   for i = 1, math.min(shown, #rows) do
     local row, y = rows[first + i], 10 + i * 8
-    screen.level(first + i == menu and 15 or 4)
+    screen.level(row.off and (first + i == menu and 4 or 1) or first + i == menu and 15 or 4)
     screen.move(0, y)
     screen.text(row[1])
     if row.id then
@@ -200,7 +221,7 @@ local function pack(fill)
   return math.sqrt(empty * empty + (full * full - empty * empty) * fill)
 end
 
-local function draw_reel(x, y, fill, angle)
+local function open_reel(x, y, fill, angle)
   screen.level(3)
   screen.circle(x, y, pack(fill))
   screen.fill()
@@ -219,12 +240,76 @@ local function draw_reel(x, y, fill, angle)
   screen.fill()
 end
 
+-- the vintage machine's: a metal flange with three round windows, through
+-- which the tape is seen while it reaches that far
+local function metal_reel(x, y, fill, angle)
+  screen.level(3)
+  screen.circle(x, y, REEL)
+  screen.fill()
+  screen.level(6)
+  screen.circle(x, y, REEL)
+  screen.stroke()
+  screen.level(pack(fill) > 9 and 1 or 0)
+  for i = 0, 2 do
+    local a = angle + i * 2 * math.pi / 3
+    screen.circle(x + math.cos(a) * 7, y + math.sin(a) * 7, 3)
+    screen.fill()
+  end
+  screen.level(10)
+  screen.circle(x, y, 2)
+  screen.fill()
+end
+
+-- a cassette: its shell, the window with both hubs, and the opening for the
+-- heads
+local function draw_cassette(played, angle)
+  screen.level(6)
+  screen.rect(34.5, 11.5, 59, 30)
+  screen.stroke()
+  screen.level(1)
+  screen.rect(39, 15, 50, 18)
+  screen.fill()
+  screen.level(4)
+  for _, x in ipairs({ 36, 91 }) do
+    screen.rect(x, 13, 1, 1)
+    screen.rect(x, 39, 1, 1)
+  end
+  screen.fill()
+  for i, x in ipairs({ 50, 78 }) do
+    local fill = i == 1 and 1 - played or played
+    screen.level(4)
+    screen.circle(x, 24, math.sqrt(25 + (64 - 25) * fill))
+    screen.fill()
+    screen.level(10)
+    screen.circle(x, 24, 4)
+    screen.fill()
+    screen.level(0)
+    screen.circle(x, 24, 2)
+    screen.fill()
+    screen.level(10)
+    for k = 0, 2 do
+      local a = angle + k * 2 * math.pi / 3
+      screen.rect(math.floor(x + math.cos(a) * 1.6), math.floor(24 + math.sin(a) * 1.6), 1, 1)
+    end
+    screen.fill()
+  end
+  screen.level(0)
+  screen.rect(47, 36, 34, 7)
+  screen.fill()
+  screen.level(6)
+  screen.rect(46, 36, 36, 1)
+  screen.rect(46, 36, 1, 6)
+  screen.rect(81, 36, 1, 6)
+  screen.fill()
+end
+
 -- One side of the tape's way: it leaves the outer edge of what is wound on
 -- the reel, at a tangent, so it moves in as the reel empties, and slants in to
 -- a roller under the reel's middle.
 -- Set pixel by pixel, for the left side and mirrored for the right one: lines
 -- are rounded differently on the two sides.
-local function draw_side(radius, mirrored)
+-- behind: the reel is closed and hides the tape up to its edge.
+local function draw_side(radius, mirrored, behind)
   local function dot(x, y, w, h)
     screen.rect(mirrored and 128 - x - w or x, y, w, h)
   end
@@ -235,7 +320,10 @@ local function draw_side(radius, mirrored)
   screen.level(12)
   for row = math.floor(y), ry do
     local t = util.clamp((row + 0.5 - y) / (ry + 0.5 - y), 0, 1)
-    dot(math.floor(x + (rx - x) * t), row, 1, 1)
+    local px = x + (rx - x) * t
+    if not behind or (px - LEFT) ^ 2 + (row + 0.5 - REEL_Y) ^ 2 > (REEL + 0.5) ^ 2 then
+      dot(math.floor(px), row, 1, 1)
+    end
   end
   screen.fill()
   screen.level(7)
@@ -244,11 +332,8 @@ local function draw_side(radius, mirrored)
   screen.fill()
 end
 
--- The tape from reel to reel and the heads it passes: erase, record, play. A
--- head is lit while it works.
-local function draw_path(played)
-  draw_side(pack(1 - played), false)
-  draw_side(pack(played), true)
+-- The tape under the heads: erase, record, play. A head is lit while it works.
+local function draw_heads()
   screen.level(12)
   screen.rect(LEFT - 1, PATH_Y, RIGHT - LEFT + 2, 1)
   screen.fill()
@@ -272,12 +357,29 @@ local function draw_path(played)
   end
 end
 
+local function draw_machine(played, angle)
+  local name = params:string("fxh_tape_machine")
+  if name == "cassette" then
+    draw_cassette(played, angle)
+  else
+    local closed = name == "vintage"
+    local reel = closed and metal_reel or open_reel
+    reel(LEFT, REEL_Y, 1 - played, angle)
+    reel(RIGHT, REEL_Y, played, angle)
+    draw_side(pack(1 - played), false, closed)
+    draw_side(pack(played), true, closed)
+  end
+  draw_heads()
+end
+
 -- the input level: a bar for one track, two for a pair, with the peak held
-local VU_TOP, VU_BOTTOM, VU_FLOOR = 12, 35, -60
+local VU_FLOOR = -60
 local peaks = {} -- bar -> { height, time }
 
 local function draw_vu(x, amps)
   local threshold = Tape.threshold()
+  local small = params:string("fxh_tape_machine") == "cassette" -- it has to fit the window
+  local VU_TOP, VU_BOTTOM = small and 16 or 12, small and 32 or 35
   local full = VU_BOTTOM - VU_TOP
   local w = #amps == 1 and 5 or 3
   for i, amp in ipairs(amps) do
@@ -296,6 +398,7 @@ local function draw_vu(x, amps)
       screen.rect(left, VU_BOTTOM - h, w, h)
       screen.fill()
     end
+    peak[1] = math.min(peak[1], full) -- held from a machine with a taller meter
     if peak[1] > 0 then
       screen.level(15)
       screen.rect(left, VU_BOTTOM - peak[1], w, 1)
@@ -431,9 +534,7 @@ function Deck.redraw()
   local target = Tape.target()
   local played = Tape.length > 0 and util.clamp(Tape.at / Tape.length, 0, 1) or 0
   local angle = -(Tape.at * 2.4) % (2 * math.pi)
-  draw_reel(LEFT, REEL_Y, 1 - played, angle)
-  draw_reel(RIGHT, REEL_Y, played, angle)
-  draw_path(played)
+  draw_machine(played, angle)
   draw_vu(64, #target == 1 and { Tape.input[3] } or { Tape.input[1], Tape.input[2] })
   draw_keys()
 
@@ -561,6 +662,7 @@ end
 
 --- For the script's cleanup.
 local function reset()
+  calibrating = false
   held, menu, on, down, peaks = false, nil, "tracks", nil, {}
 end
 
