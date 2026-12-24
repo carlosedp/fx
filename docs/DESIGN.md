@@ -446,6 +446,9 @@ norns, so the mod could offer it later.
 - **One job queue** for all instances does the buffer and disk work. The
   engine is freed before the script's cleanup, so `FxTape.free` ends and
   saves a running take by itself, and the next script's tape waits for that.
+- **The stop after a take returns to its start**, once: also when K3 ended the
+  take and the tape went on, not after a move, which shows another intent. MIDI
+  stops do the same. The position is Lua's, so SC is not asked to seek.
 - **A jump ends a take**, and a short dip (128 samples) hides the loop's
   seam; a loop printed through the rack therefore holds that dip.
 - **Pages** (`lib/host/tape_view.lua`): TAPE is the deck, for what is done

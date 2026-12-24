@@ -271,7 +271,7 @@ again), through the **rack** like any other source, or not at all (**off**).
 | ------- | ---- |
 | E2 | move along the tape |
 | E3 | the track or pair to record; one step before track 1 is the tape itself |
-| K2 | play / stop; hold it to go back to the start |
+| K2 | play / stop; after a take, stop and go back to where it began; hold it to go to the start of the tape |
 | K3 | record on / off; on the tape, its menu |
 | E3 one step past 3+4 | edit: K2 lifts, K3 drops |
 | K1 + E2, K1 + E3 | loop start, loop end |

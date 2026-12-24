@@ -122,9 +122,6 @@ Smaller open items:
 - Compared with the OP-1 field's tape (its manual, for the user on
   2026-12-24), ours has no split, join or slide,
   tape speed or reverse, tempo grid, jump and count-in, or chop and break.
-- Tape, wanted by the user for later: K2 after a take stops the tape and
-  returns to where the take began, so the next K2 plays it back. Now K2 plays
-  on from where it stopped, and holding K2 goes to the start of the tape.
 - A `clock.resume` "thread expected" error was seen once on a script load,
   and again on 2026-12-19 (once in a session, three times as norns-main was
   stopped for a restart). Cause not looked into. Leave core unpatched.

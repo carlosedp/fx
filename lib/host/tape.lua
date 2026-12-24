@@ -39,6 +39,8 @@ local Tape = {
 }
 
 local ending = nil     -- how far a take had come that has just ended
+local take_from = nil  -- where the last take began, until a stop has returned there
+local returning = false -- the stop that was asked for goes back to it
 local before = nil     -- spans of the last take's tracks before it, for undo
 local take_at = nil    -- how far the running take has been drawn
 local seek_clock = nil
@@ -250,6 +252,7 @@ function Tape.open(name)
   Tape.name, Tape.length = name, t.length
   Tape.at, Tape.ready, Tape.can_undo = 0, false, false
   before, take_at, ending = nil, nil, nil
+  take_from, returning = nil, false
   for i = 1, TRACKS do
     -- a tape from before the parts were kept: all of a track that has a file
     local whole = util.file_exists(dir_of(name) .. i .. ".wav") and { { 0, t.length } } or {}
@@ -321,7 +324,14 @@ local function loaded()
 end
 
 function Tape.play() if loaded() then engine.tape_play(Tape.at) end end
-function Tape.stop() engine.tape_stop() end
+
+--- Stop. The first stop after a take, or in the middle of one, goes back to
+-- where it began, so that the next play is heard from there.
+function Tape.stop()
+  returning = Tape.playing and take_from ~= nil
+  engine.tape_stop()
+end
+
 function Tape.toggle() if Tape.playing then Tape.stop() else Tape.play() end end
 
 function Tape.record(on)
@@ -342,6 +352,7 @@ function Tape.locate(seconds)
   if not Tape.name or Tape.recording then return end
   -- a tape that stands waiting would start from the old place
   if Tape.waiting and not Tape.playing then Tape.record(false) end
+  take_from = nil
   Tape.at = util.clamp(seconds, 0, math.max(0, Tape.length - 0.01))
   if not Tape.playing then return end
   if seek_clock then clock.cancel(seek_clock) end
@@ -501,7 +512,11 @@ local events = {
   end,
   playing = function(a)
     Tape.playing = a[1] == 1
-    if not Tape.playing then Tape.level = { 0, 0, 0, 0 } end
+    if not Tape.playing then
+      Tape.level = { 0, 0, 0, 0 }
+      if returning and take_from then Tape.at = take_from end
+      take_from, returning = nil, false
+    end
     show()
   end,
   recording = function(a)
@@ -509,6 +524,7 @@ local events = {
     if Tape.recording then
       keep_spans(Tape.target())
       take_at, ending = tonumber(a[2]) or Tape.at, nil
+      take_from = take_at
     else
       take_at, ending = nil, take_at
     end
@@ -718,6 +734,7 @@ function Tape.reset()
   Tape.save_mix()
   if seek_clock then clock.cancel(seek_clock) end
   seek_clock, doomed, before, take_at, ending = nil, nil, nil, nil, nil
+  take_from, returning = nil, false
   Tape.spans, Tape.muted, Tape.clip = { {}, {}, {}, {} }, {}, nil
   sent = {}
   for name in pairs(events) do Meter.handle("/fx/tape/" .. name, nil) end

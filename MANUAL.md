@@ -254,7 +254,7 @@ rack, and its tracks can go back in.
 | ------- | ---- |
 | E2 | move along the tape |
 | E3 | the track or pair to record; one step before track 1 is the tape itself |
-| K2 | play / stop; hold it to go back to the start |
+| K2 | play / stop; after a take, stop and go back to where it began; hold it to go to the start of the tape |
 | K3 | record on / off; on the tape, its menu |
 | E3 one step past 3+4 | edit: K2 lifts, K3 drops |
 | K1 + E2, K1 + E3 | loop start, loop end |
@@ -270,8 +270,9 @@ menu. The lit squares are the tracks a take goes to.
 
 **First take.** Press K3 for the tape menu and choose `new tape...`. Pick a
 track or a pair with E3 and press K3: the tape starts and records until the
-next K3. K2 stops it. Hold K2 to go back to the start and hear it: K2 alone
-plays on from where the tape stopped. The four lanes show where each track holds a recording.
+next K3. K2 stops it and goes back to where the take began, so K2 again plays
+it. That happens once per take, and not if you move the tape first: otherwise
+K2 stops where the tape is. Hold K2 to go to the start of the tape. The four lanes show where each track holds a recording.
 
 **Overdub.** Leave the recorded tracks on `direct`: you hear them, but only
 the new sound is recorded.

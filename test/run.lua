@@ -1350,7 +1350,34 @@ from_sc("waiting", 0)
 tap(3)
 from_sc("waiting", 1) from_sc("playing", 1) from_sc("waiting", 0) from_sc("recording", 1, 15)
 check("the signal starts the take", Tape.recording and not Tape.waiting and params:get("fxh_tape_rec") == 1)
-from_sc("recording", 0)
+-- K2 after a take
+local spans_before = { table.unpack(Tape.spans) }
+from_sc("pos", 17, 0, 0, 0, 0)
+engine_calls = {}
+tap(2)
+from_sc("recording", 0) from_sc("playing", 0) from_sc("punched", 17.1)
+check("K2 ends a take and goes back to where it began", engine_called("tape_stop") and Tape.at == 15 and spans(1) == "15-17.1")
+engine_calls = {}
+tap(2)
+check("so that K2 plays it", engine_called("tape_play", 15))
+from_sc("playing", 1) from_sc("pos", 16, 0, 0, 0, 0)
+tap(2) from_sc("playing", 0)
+check("after which K2 stops where the tape is", Tape.at == 16)
+tap(2) from_sc("playing", 1) from_sc("recording", 1, 16) from_sc("pos", 18, 0, 0, 0, 0)
+from_sc("recording", 0) from_sc("pos", 19, 0, 0, 0, 0)
+tap(2) from_sc("playing", 0)
+check("a take that K3 has ended counts too", Tape.at == 16)
+tap(2) from_sc("playing", 1) from_sc("recording", 1, 16) from_sc("recording", 0) from_sc("pos", 18, 0, 0, 0, 0)
+Tape.locate(20)
+coroutine.resume(clocks[#clocks]) -- the encoder has rested
+from_sc("pos", 20, 0, 0, 0, 0)
+tap(2) from_sc("playing", 0)
+check("but not once the tape has been moved", Tape.at == 20)
+from_sc("playing", 1) from_sc("recording", 1, 16) from_sc("recording", 0)
+from_sc("playing", 0) from_sc("pos", 0, 0, 0, 0, 0)
+check("nor when the tape ran to its end", Tape.at == 0)
+Tape.spans = spans_before
+from_sc("playing", 1)
 params:set("fxh_tape_start", 1)
 
 -- the input level
