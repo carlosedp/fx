@@ -94,25 +94,22 @@ motion.
     instance of the rack page (`Page.new`), and the meters are a shared
     module (`lib/meter.lua`).
 
-11. The tape, stages 1 to 3 (branch `tape-machine`; `lib/FxTape.sc`,
+11. The tape, all four stages (branch `tape-machine`; `lib/FxTape.sc`,
     `lib/host/tape.lua`, `tape_view.lua`, TAPE and TRACKS pages): four tracks, direct and rack returns,
     replace and add, undo, tapes on disk. See "The tape" in the design. The
     tape test passes locally and on a Pi 3B, and the script was driven there
     over the REPL (3 min tape: 130 MB, saved in 0.5 s, CPU +1 point, no
     xruns). Stage 2 (deck, lanes, loop points,
     TRACKS, tape menu, erase, rename) was driven there too. Not yet judged by
-    ear, nor K1 gestures and held K2 tried by hand. `fx-mix`, `fx-rack` and
-    `fx-file` in `docs/img` still show the old title line.
+    ear, nor K1 gestures and held K2 tried by hand.
 
 ## Next
 
-The tape's next stage, agreed with the user: 4. minidisc and finished artwork.
-The user's sketches resemble the OP-1 field's tape screens: draw our own.
-
-Stage 3 (machines, wear, calibration) runs on a Pi 3B without xruns: a machine
-costs about 4 points of CPU on playback and 6.5 with recording, on top of a
-clean tape. The values in `lib/host/machines.lua` were chosen on paper and
-have not been judged by ear. `docs/img` has no pictures of the machines.
+The four agreed stages of the tape are done; what is open is in the list below.
+The machines run on a Pi 3B without xruns: a tape machine costs about 4 points
+of CPU on playback and 6.5 with recording on top of a clean tape, the minidisc
+about 2 and 3. The values in `lib/host/machines.lua` were chosen on paper and
+have not been judged by ear.
 
 What is left is hardware. Check the items above on a device (`test/run.lua`
 uses `page.select(label)`; on the device it is
@@ -322,9 +319,11 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
   (`ssh -fN -M -S <socket>`) and pass its socket to every ssh, scp and rsync.
   At the end restart norns-jack, norns-sclang and norns-main from a
   `systemd-run --on-active` timer that fires after the logout. `loginctl
-  enable-linger we` would prevent it; that is the user's to decide.
+  enable-linger we` prevents it; the user's own norns has it since 2026-12-24.
 - **What the main bus holds depends on who asks when**: ahead of the rack a
   synth hears sources that have already run in this block, before any effect.
+- **Loading a script before the engine list is there hangs it**: the engine
+  stays `is_loading` and init never runs. Wait until `#engine.names > 0`.
 - **xruns at restart and script load are normal on some devices.** Judge a
   change by the per-minute count in `journalctl -u norns-jack` while idle and
   while exercising the rack.

@@ -290,6 +290,8 @@ lanes show where each track holds a recording. The menu loads, makes,
 renames and deletes tapes, erases the chosen track, sets the record mode, and
 puts a loop point where the tape is.
 
+![The machines while recording: studio, vintage, cassette and minidisc](docs/img/fx-machines.png)
+
 **TRACKS** is the tape's mixer and works like MIX: E2 track, E3 level, K1 + E3
 pan, K2 where the track plays (direct, off, rack), K3 mute.
 
@@ -307,11 +309,12 @@ pan, K2 where the track plays (direct, off, rack), K3 mute.
   or on another tape; dropping again repeats it. The menu can also copy
   without lifting. Undo takes back a lift or a drop.
 - `machine` in the tape's menu is what the tape runs on: `clean` (the default,
-  no colour), `studio`, `vintage` or `cassette`. `wear` ages it, and
+  no colour), `studio`, `vintage`, `cassette` or `minidisc`. `wear` ages it, and
   `calibrate...` has record level, bias, azimuth, speed, wow, flutter, hiss and
-  crosstalk. Saturation and the record side's bandwidth stay on the tape; the
-  rest is heard on playback and changes with the machine. All are kept with
-  each tape.
+  crosstalk; for the minidisc record level, disc mode and laser error.
+  Saturation, the record side's bandwidth and the minidisc's coding stay on the
+  tape; the rest is heard on playback and changes with the machine. All are
+  kept with each tape.
 - A take can wait for a signal: set `take starts` to `on signal` in the tape's
   menu, and the level under it. K3 then arms (a blinking ring); the tape stands
   still until something louder comes out of the rack, or, if it is playing,

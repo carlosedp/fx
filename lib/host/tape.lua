@@ -181,17 +181,16 @@ local function send_tone()
   if loading then return end
   local cal = {}
   for _, c in ipairs(Machines.calibration) do cal[c[1]] = params:get("fxh_tape_cal_" .. c[1]) end
-  local tone = Machines.tone(params:string("fxh_tape_machine"), cal, params:get("fxh_tape_wear") / 100)
+  local tone, colour = Machines.tone(params:string("fxh_tape_machine"), cal, params:get("fxh_tape_wear") / 100)
   for key, value in pairs(tone or {}) do
     if sent[key] ~= value then
       engine.tape_tone(key, value)
       sent[key] = value
     end
   end
-  local coloured = tone and 1 or 0
-  if sent.coloured ~= coloured then
-    engine.tape_coloured(coloured)
-    sent.coloured = coloured
+  if sent.colour ~= colour then
+    engine.tape_colour(colour)
+    sent.colour = colour
   end
 end
 

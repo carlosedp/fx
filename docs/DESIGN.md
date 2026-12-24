@@ -474,8 +474,14 @@ norns, so the mod could offer it later.
   record bandwidth are in the record synth, so they are printed; speed errors,
   dropouts, crosstalk, hiss, head bump and playback bandwidth are in the play
   synth. Wear is a control on every machine rather than a machine of its own.
+- **The minidisc** shares nothing with tape but the controls' names, so it has
+  synth versions of its own (`...Disc`). Its coding is imitated, not done: two
+  bands, each rounded in steps that follow its loudness, which gives noise that
+  comes and goes with the sound. A real coder works on frames and would be
+  late. A skip reads the last frame again, up to 8 times, with every jump
+  hidden in a 1 ms dip, and moves no position: nothing slips out of time.
 - **Clean stays clean**: each synth exists in a plain and a coloured version
-  (`...Tone`), so an uncoloured tape costs nothing extra and is bit exact.
+  (`...Tone`, `...Disc`), so an uncoloured tape costs nothing extra and is bit exact.
   Changing between the two while playing restarts the synths and ends a take.
 - **Wow without latency**: the place that is read moves around the true one
   instead of a delay line's tap, which would have a mean delay and shift

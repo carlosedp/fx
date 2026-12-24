@@ -5,10 +5,13 @@
 -- Bandwidth, level and saturation of the record side are printed on the tape;
 -- speed errors, dropouts, crosstalk, hiss, head bump and the playback
 -- bandwidth are heard, and change with the machine the tape is played on.
+--
+-- The minidisc has none of that: its coding is printed, and it skips when the
+-- disc is worn or the laser is off (FxTape.encode and .decode).
 
 local Machines = {}
 
-Machines.names = { "clean", "studio", "vintage", "cassette" }
+Machines.names = { "clean", "studio", "vintage", "cassette", "minidisc" }
 
 -- wow, flutter: peak speed error, percent. drops: per second and track.
 -- xtalk, hiss: dB. bump, bump_freq: the head's bass resonance, dB and Hz.
@@ -25,23 +28,58 @@ local machines = {
 
 local SPEEDS = { 0.5, 1, 2 }
 
--- calibration: param key, name, its values and the one that is "as built"
-Machines.calibration = {
-  { "level", "record level", controlspec.new(-12, 12, 'lin', 0.5, 0, "dB", 0.5 / 24) },
-  { "bias", "bias", controlspec.new(-100, 100, 'lin', 1, 0, "%", 5 / 200) },
-  { "azimuth", "azimuth error", controlspec.new(0, 100, 'lin', 1, 0, "%", 2 / 100) },
-  { "speed", "tape speed", { "half", "normal", "double" }, 2 },
-  { "wow", "wow", controlspec.new(0, 400, 'lin', 1, 100, "%", 10 / 400) },
-  { "flutter", "flutter", controlspec.new(0, 400, 'lin', 1, 100, "%", 10 / 400) },
-  { "hiss", "hiss", controlspec.new(-24, 24, 'lin', 0.5, 0, "dB", 1 / 48) },
-  { "xtalk", "crosstalk", controlspec.new(-24, 24, 'lin', 0.5, 0, "dB", 1 / 48) },
+-- the minidisc's modes: how coarse the low and the high band get, relative to
+-- their loudness, and the bandwidth
+local MODES = {
+  { 0.015, 0.12, 16500 },
+  { 0.06, 0.35, 14500 },
+  { 0.16, 0.8, 11000 },
 }
 
---- The value of every control for a machine, or nil for the clean one.
+-- calibration: param key, name, its values and the one that is "as built";
+-- disc: only on the minidisc (true), only on the others (false) or on all
+Machines.calibration = {
+  { "level", "record level", controlspec.new(-12, 12, 'lin', 0.5, 0, "dB", 0.5 / 24) },
+  { "bias", "bias", controlspec.new(-100, 100, 'lin', 1, 0, "%", 5 / 200), disc = false },
+  { "azimuth", "azimuth error", controlspec.new(0, 100, 'lin', 1, 0, "%", 2 / 100), disc = false },
+  { "speed", "tape speed", { "half", "normal", "double" }, 2, disc = false },
+  { "wow", "wow", controlspec.new(0, 400, 'lin', 1, 100, "%", 10 / 400), disc = false },
+  { "flutter", "flutter", controlspec.new(0, 400, 'lin', 1, 100, "%", 10 / 400), disc = false },
+  { "hiss", "hiss", controlspec.new(-24, 24, 'lin', 0.5, 0, "dB", 1 / 48), disc = false },
+  { "xtalk", "crosstalk", controlspec.new(-24, 24, 'lin', 0.5, 0, "dB", 1 / 48), disc = false },
+  { "mode", "disc mode", { "standard", "long", "longest" }, 1, disc = true },
+  { "laser", "laser error", controlspec.new(0, 100, 'lin', 1, 0, "%", 2 / 100), disc = true },
+}
+
+--- The calibration a machine has.
+function Machines.settings(name)
+  local out = {}
+  for _, c in ipairs(Machines.calibration) do
+    if c.disc == nil or c.disc == (name == "minidisc") then table.insert(out, c) end
+  end
+  return out
+end
+
+local function disc_tone(cal, wear)
+  local mode = MODES[cal.mode]
+  local laser = cal.laser / 100
+  return {
+    recGain = util.dbamp(cal.level),
+    coarse = mode[1],
+    coarseHigh = mode[2],
+    recLp = mode[3],
+    skips = 6 * (wear * wear + laser * laser),
+    stuck = 2 + 6 * math.max(wear, laser), -- frames, 11 at most fit a skip
+  }
+end
+
+--- The value of every control for a machine, or nil for the clean one, and
+-- the version of the synths that has them.
 -- cal: the calibration values by key; wear: 0..1
 function Machines.tone(name, cal, wear)
+  if name == "minidisc" then return disc_tone(cal, wear), "disc" end
   local m = machines[name]
-  if not m then return nil end
+  if not m then return nil, "none" end
   local speed = SPEEDS[cal.speed]
   local bias = cal.bias / 100
   local under, slow = math.max(0, -bias), 1 / math.sqrt(speed)
@@ -64,7 +102,7 @@ function Machines.tone(name, cal, wear)
     emph = m.emph,
     low = m.low,
     recLp = math.min(20000, m.high / slow),
-  }
+  }, "tape"
 end
 
 return Machines

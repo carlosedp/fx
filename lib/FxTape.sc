@@ -30,7 +30,7 @@ FxTape {
 	var <playing = false, <recording = false, <position = 0;
 	var <waiting = false;             // armed: a take starts with the first sound
 	var <undoTracks;
-	var <coloured = false, tone;      // tone: control name -> value
+	var <colour = \none, tone;       // see defName; tone: control name -> value
 	var <clip, <clipFrames = 0, editing = false;   // clip: a buffer per track
 	var <>onEvent;                    // function of (event, value ...)
 	var <>fade = 0.02, <>punch = 0.01;
@@ -53,9 +53,10 @@ FxTape {
 	}
 
 	*addDefs { |server|
-		// each in two versions: clean, and coloured by a machine (see tone)
-		[false, true].do { |coloured|
-		SynthDef(this.defName(\fxTapePlay, coloured), { |out, direct, pos, start, frames, loop = 0, lo = 0, hi = 1, gate = 1, fade = 0.02,
+		// each in three versions: clean, and coloured by a tape machine or by a
+		// disc recorder (see tone)
+		[\none, \tape, \disc].do { |colour|
+		SynthDef(this.defName(\fxTapePlay, colour), { |out, direct, pos, start, frames, loop = 0, lo = 0, hi = 1, gate = 1, fade = 0.02,
 			wait = 0|
 			var env = EnvGen.kr(Env.asr(fade, 1, fade, \sine), gate, doneAction: 2);
 			// Phasor begins at its lower bound and an Impulse at time zero is
@@ -70,9 +71,11 @@ FxTape {
 			var ph = Phasor.ar(go, K2A.ar(1) * run, lo * loop, Select.kr(loop, [1e9, hi]), start);
 			// a short dip hides the jump at the loop's ends and the tape's end
 			var edge = ((end - ph) / 128).clip(0, 1) * max(1 - loop, ((ph - lo) / 128).clip(0, 1));
-			var sig = if(coloured) { this.reproduce(\bufs.ir(0 ! 4), ph) } {
-				\bufs.ir(0 ! 4).collect { |b| BufRd.ar(1, b, ph, 0, 1) };
-			};
+			var sig = switch(colour,
+				\tape, { this.reproduce(\bufs.ir(0 ! 4), ph) },
+				\disc, { this.decode(\bufs.ir(0 ! 4), ph) },
+				{ \bufs.ir(0 ! 4).collect { |b| BufRd.ar(1, b, ph, 0, 1) } }
+			);
 			var pan = Lag.kr(\pan.kr(0 ! 4), 0.03);
 			var ended = A2K.kr(ph) >= end * (1 - loop);
 			sig = sig * edge * env * Slew.ar(run, 300, 300) * Lag.kr(\level.kr(1 ! 4), 0.03);
@@ -88,7 +91,7 @@ FxTape {
 		}).send(server);
 
 		[1, 2].do { |n|
-			SynthDef(this.defName("fxTapeRec" ++ n, coloured), { |in, pos, frames, add = 0, gate = 1, fade = 0.01,
+			SynthDef(this.defName("fxTapeRec" ++ n, colour), { |in, pos, frames, add = 0, gate = 1, fade = 0.01,
 				wait = 0, thresh = 0.01|
 				var ph = In.ar(pos);
 				var env = EnvGen.ar(Env.asr(fade, 1, fade, \lin), gate, doneAction: 2) * (ph < frames);
@@ -100,7 +103,7 @@ FxTape {
 				// where the take ends, its fade included
 				SendReply.kr(HPZ1.kr(gate) < 0, '/fxTapeStart', [1, A2K.kr(ph) + (fade * SampleRate.ir)]);
 				if(n == 1) { sig = [sig.sum * 0.5] };
-				if(coloured) { sig = this.magnetise(sig) };
+				sig = switch(colour, \tape, { this.magnetise(sig) }, \disc, { this.encode(sig) }, { sig });
 				\bufs.ir(0 ! n).asArray.do { |b, i|
 					var old = BufRd.ar(1, b, ph, 0, 1);
 					BufWr.ar((old * (1 - (env * (1 - Lag.kr(add, 0.02))))) + (sig[i] * env), b, ph, 0);
@@ -134,7 +137,7 @@ FxTape {
 		}).send(server);
 	}
 
-	*defName { |name, coloured| ^(name ++ if(coloured) { "Tone" } { "" }).asSymbol }
+	*defName { |name, colour| ^(name ++ (tape: "Tone", disc: "Disc").atFail(colour, "")).asSymbol }
 
 	// What a machine does is set by named controls, sent as they are by the
 	// Lua side (machines.lua), which knows the machines and their calibration.
@@ -177,6 +180,35 @@ FxTape {
 		sig = ((sig * drive + \asym.kr(0)).tanh - bend) / (drive * (1 - bend.squared));
 		sig = BHiShelf.ar(sig, 5000, 1, \tilt.kr(0) - emph) / gain;
 		^LPF.ar(HPF.ar(sig, \low.kr(15)), \recLp.kr(20000));
+	}
+
+	// A disc plays what is on it, except where it cannot be read: then the last
+	// frame repeats, as the player has nothing else. All tracks skip together:
+	// there is one laser.
+	*decode { |bufs, ph|
+		var frame = 2048, fade = 48;
+		// longer than the longest skip; no other one starts meanwhile
+		var busy = Trig1.ar(Dust.ar(\skips.kr(0)) * (1 - \still.kr(0)), 0.5);
+		var count = Latch.ar(LFNoise0.ar(20).range(1, \stuck.kr(3)).round, busy);
+		var t = Sweep.ar(busy, SampleRate.ir) - fade;
+		var inside = busy * (t >= 0) * (t < (count * frame));
+		// every jump is hidden in a short dip
+		var dip = ((t - t.round(frame)).abs / fade).min(1);
+		var near = busy * (t < (count * frame + fade));
+		// still: a track that is printed onto itself must be read where it is
+		var at = ph - (inside * ((t / frame).floor + 1) * frame * (\still.kr(0) < 0.5));
+		^bufs.collect { |b| BufRd.ar(1, b, at, 0, 1) } * (1 - (near * (1 - dip)));
+	}
+
+	// Recording to disc: a hard ceiling, and lossy coding, imitated by what it
+	// does to the ear: two bands, each as coarse as its own loudness hides.
+	*encode { |sig|
+		var gain = \recGain.kr(1), low;
+		sig = LPF.ar(LPF.ar((sig * gain).clip2(1), \recLp.kr(16000)), \recLp.kr(16000));
+		low = LPF.ar(sig, 3500);
+		^([[low, \coarse.kr(0.02)], [sig - low, \coarseHigh.kr(0.1)]].collect { |band|
+			band[0].round((Amplitude.ar(band[0], 0.001, 0.05) * band[1]).max(1e-6));
+		}.sum / gain);
 	}
 
 	// is either side of a stereo signal louder than thresh?
@@ -287,7 +319,7 @@ FxTape {
 		slot = 1 - slot;
 		server.makeBundle(nil, {
 			old !? { old.set(\gate, 0) };
-			playSynth = Synth.new(this.class.defName(\fxTapePlay, coloured), [
+			playSynth = Synth.new(this.class.defName(\fxTapePlay, colour), [
 				\out, FxRack.mainBus, \direct, directBus, \pos, posBus.index + slot,
 				\bufs, bufs.collect(_.bufnum), \start, start, \frames, frames,
 				\loop, loop, \lo, loopStart, \hi, loopEnd, \fade, fade,
@@ -320,7 +352,7 @@ FxTape {
 			recTracks = armed;
 			recording = thresh.isNil;
 			waiting = thresh.notNil;
-			synth = Synth.new(this.class.defName("fxTapeRec" ++ recTracks.size, coloured), [
+			synth = Synth.new(this.class.defName("fxTapeRec" ++ recTracks.size, colour), [
 				\in, FxRack.mainBus, \pos, posBus.index + slot, \frames, frames,
 				\bufs, recTracks.collect { |t| bufs[t - 1].bufnum }, \add, this.adding, \fade, punch,
 				\wait, thresh.notNil.binaryValue, \thresh, thresh ? 1
@@ -561,9 +593,9 @@ FxTape {
 		recSynth !? { recSynth.set(key, value) };
 	}
 
-	coloured_ { |flag|
-		if(flag == coloured) { ^this };
-		coloured = flag;
+	colour_ { |kind|
+		if(kind == colour) { ^this };
+		colour = kind;
 		// the other version of the synth takes over, which ends a take
 		if(playing) { this.play };
 	}

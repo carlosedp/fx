@@ -298,9 +298,13 @@ kept with the tape, and a new tape goes on the machine that is there.
 | studio | a large open-reel machine in good order: slight saturation, very little hiss |
 | vintage | an old one: more bass, softer highs, saturates earlier, drifts a little |
 | cassette | a four-track cassette recorder: narrow, hissy, compressed, unsteady, and the tracks leak into each other |
+| minidisc | no hiss and no drift, but lossy coding, and a hard ceiling where it clips |
+
+![The machines while recording: studio, vintage, cassette and minidisc](docs/img/fx-machines.png)
 
 `wear` makes any of them worse: speed drifts, highs fade, hiss rises and the
-sound drops out now and then.
+sound drops out now and then. A worn minidisc skips: the last moment repeats
+until the laser finds its way again.
 
 `calibrate...` opens the machine. E2 and E3 work as in the menu, `as built`
 puts everything back, and K2 returns to the menu.
@@ -314,10 +318,18 @@ puts everything back, and K2 returns to the menu.
 | wow, flutter | slow and fast speed errors, as a share of the machine's own |
 | hiss, crosstalk | more or less than the machine's own |
 
-Record level, bias, saturation and the record side's bandwidth are printed on
+The minidisc has only these:
+
+| setting | does |
+| ------- | ---- |
+| record level | hotter clips, hard |
+| disc mode | `long` and `longest` code more coarsely: duller, with a watery top |
+| laser error | makes it skip, like wear |
+
+Record level, bias, saturation, disc mode and the record side's bandwidth are printed on
 the tape with a take, so choose them before it. The rest is heard on playback and can be changed at any
 time. Bouncing prints it, and every bounce adds more, as on a real machine.
-Wow and flutter pause while a track is recorded onto itself through the rack.
+Wow, flutter and skips pause while a track is recorded onto itself through the rack.
 
 **Start on the first sound.** In the tape menu set `take starts` to `on
 signal`. The record icon becomes a ring. K3 arms the tape: the ring blinks and

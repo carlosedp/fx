@@ -42,7 +42,7 @@ Engine_FxPlayer : CroneEngine {
 		this.tapeCommand(\tape_lift, "iiffi", { |msg| tape.lift(msg[1..2].collect(_.asInteger), msg[3], msg[4], msg[5]) });
 		this.tapeCommand(\tape_drop, "iif", { |msg| tape.drop(msg[1..2].collect(_.asInteger), msg[3]) });
 		this.tapeCommand(\tape_tone, "sf", { |msg| tape.setTone(msg[1].asSymbol, msg[2]) });
-		this.tapeCommand(\tape_coloured, "i", { |msg| tape.coloured = msg[1] > 0 });
+		this.tapeCommand(\tape_colour, "s", { |msg| tape.colour = msg[1].asSymbol });
 		this.tapeCommand(\tape_rename, "s", { |msg| tape.rename(msg[1].asString) });
 	}
 

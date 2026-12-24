@@ -44,7 +44,7 @@ local calibrating = false -- the menu shows the calibration
 
 local function calibration_rows()
   local rows = {}
-  for _, c in ipairs(Machines.calibration) do table.insert(rows, { c[2], id = "fxh_tape_cal_" .. c[1] }) end
+  for _, c in ipairs(Machines.settings(params:string("fxh_tape_machine"))) do table.insert(rows, { c[2], id = "fxh_tape_cal_" .. c[1] }) end
   table.insert(rows, { "as built", Tape.reset_calibration, stay = true })
   return rows
 end
@@ -240,6 +240,22 @@ local function open_reel(x, y, fill, angle)
   screen.fill()
 end
 
+-- the studio machine's: the bare tape on a wide hub, without a flange
+local function hub_reel(x, y, fill, angle)
+  screen.level(4)
+  screen.circle(x, y, pack(fill))
+  screen.fill()
+  screen.level(9)
+  screen.circle(x, y, 5)
+  screen.fill()
+  screen.level(0)
+  for i = 0, 2 do
+    local a = angle + i * 2 * math.pi / 3
+    screen.rect(util.round(x + math.cos(a) * 3) - 1, util.round(y + math.sin(a) * 3) - 1, 2, 2)
+  end
+  screen.fill()
+end
+
 -- the vintage machine's: a metal flange with three round windows, through
 -- which the tape is seen while it reaches that far
 local function metal_reel(x, y, fill, angle)
@@ -303,6 +319,53 @@ local function draw_cassette(played, angle)
   screen.fill()
 end
 
+-- A minidisc: the disc in its cartridge and, in the shutter's opening, the
+-- pickup, which moves outwards as the disc plays. The laser is lit while it
+-- plays, the magnetic head over it while it records.
+local DISC_X, DISC_Y = 57, 25
+
+local function draw_disc(played, angle)
+  screen.level(6)
+  screen.rect(40.5, 10.5, 33, 32)
+  screen.stroke()
+  screen.level(3)
+  screen.circle(DISC_X, DISC_Y, 13)
+  screen.fill()
+  -- the light on the disc turns with it, or it would seem to stand still
+  for i = 0, 5 do
+    local a = angle + (i % 3 - 1) * 0.22 + (i > 2 and math.pi or 0)
+    screen.level(i % 3 == 1 and 8 or 5)
+    screen.move(DISC_X + math.cos(a) * 5, DISC_Y + math.sin(a) * 5)
+    screen.line(DISC_X + math.cos(a) * 12, DISC_Y + math.sin(a) * 12)
+    screen.stroke()
+  end
+  screen.level(0)
+  screen.rect(DISC_X - 4, DISC_Y + 4, 8, 13)
+  screen.fill()
+  screen.level(6)
+  screen.rect(DISC_X - 5, DISC_Y + 5, 1, 12)
+  screen.rect(DISC_X + 4, DISC_Y + 5, 1, 12)
+  screen.fill()
+  screen.level(10)
+  screen.circle(DISC_X, DISC_Y, 4)
+  screen.fill()
+  screen.level(0)
+  screen.circle(DISC_X, DISC_Y, 1)
+  screen.fill()
+  local y = DISC_Y + 6 + util.round(played * 7)
+  screen.level(Tape.recording and 15 or 4)
+  screen.rect(DISC_X - 3, y, 6, 1)
+  screen.fill()
+  screen.level(Tape.playing and 15 or 4)
+  screen.rect(DISC_X - 1, y + 1, 2, 2)
+  screen.fill()
+  -- the label's corner and the write protect tab
+  screen.level(3)
+  screen.rect(43, 38, 5, 2)
+  screen.rect(69, 38, 2, 2)
+  screen.fill()
+end
+
 -- One side of the tape's way: it leaves the outer edge of what is wound on
 -- the reel, at a tangent, so it moves in as the reel empties, and slants in to
 -- a roller under the reel's middle.
@@ -359,11 +422,14 @@ end
 
 local function draw_machine(played, angle)
   local name = params:string("fxh_tape_machine")
-  if name == "cassette" then
+  if name == "minidisc" then
+    draw_disc(played, angle * 2)
+    return
+  elseif name == "cassette" then
     draw_cassette(played, angle)
   else
     local closed = name == "vintage"
-    local reel = closed and metal_reel or open_reel
+    local reel = closed and metal_reel or name == "studio" and hub_reel or open_reel
     reel(LEFT, REEL_Y, 1 - played, angle)
     reel(RIGHT, REEL_Y, played, angle)
     draw_side(pack(1 - played), false, closed)
@@ -376,7 +442,8 @@ end
 local VU_FLOOR = -60
 local peaks = {} -- bar -> { height, time }
 
-local function draw_vu(x, amps)
+local function draw_vu(amps)
+  local x = params:string("fxh_tape_machine") == "minidisc" and 84 or 64 -- beside the disc, between the reels
   local threshold = Tape.threshold()
   local small = params:string("fxh_tape_machine") == "cassette" -- it has to fit the window
   local VU_TOP, VU_BOTTOM = small and 16 or 12, small and 32 or 35
@@ -535,7 +602,7 @@ function Deck.redraw()
   local played = Tape.length > 0 and util.clamp(Tape.at / Tape.length, 0, 1) or 0
   local angle = -(Tape.at * 2.4) % (2 * math.pi)
   draw_machine(played, angle)
-  draw_vu(64, #target == 1 and { Tape.input[3] } or { Tape.input[1], Tape.input[2] })
+  draw_vu(#target == 1 and { Tape.input[3] } or { Tape.input[1], Tape.input[2] })
   draw_keys()
 
   for i = 1, TRACKS do

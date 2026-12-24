@@ -1473,13 +1473,13 @@ menu("calibrate") tap(3)
 check("a clean tape has nothing to calibrate", TapeView.deck.in_menu() and pcall(redraw))
 tap(2)
 menu("machine") enc(3, 1)
-check("a machine colours the tape", params:string("fxh_tape_machine") == "studio" and engine_called("tape_coloured", 1)
+check("a machine colours the tape", params:string("fxh_tape_machine") == "studio" and engine_called("tape_colour", "tape")
   and tone("wow") > 0 and tone("playLp") == 19000)
 local studio_wow, studio_hiss = tone("wow"), tone("hiss")
 engine_calls = {}
 enc(3, 2)
 check("each its own way", params:string("fxh_tape_machine") == "cassette" and tone("wow") > studio_wow
-  and tone("hiss") > studio_hiss and tone("playLp") < 19000 and not engine_called("tape_coloured"))
+  and tone("hiss") > studio_hiss and tone("playLp") < 19000 and not engine_called("tape_colour"))
 local new_wow, new_high = tone("wow"), tone("playLp")
 enc(2, 1) enc(3, 20)
 check("wear makes it worse", near(params:get("fxh_tape_wear"), 40) and tone("wow") > new_wow * 3
@@ -1496,7 +1496,17 @@ tap(2)
 check("K2 leaves it for the tape menu", TapeView.deck.in_menu())
 tap(2)
 check("and that for the deck", not TapeView.deck.in_menu())
-for _, name in ipairs({ 2, 3, 4 }) do
+engine_calls = {}
+params:set("fxh_tape_machine", 5)
+check("the minidisc codes and skips instead", engine_called("tape_colour", "disc") and tone("coarse") > 0
+  and tone("skips") > 0 and tone("wow") == nil)
+menu("calibrate") tap(3) enc(2, 1)
+enc(3, 1)
+check("and has settings of its own", params:string("fxh_tape_cal_mode") == "long" and tone("recLp") == 14500 and pcall(redraw))
+for _ = 1, 5 do enc(2, 1) end tap(3) tap(2) tap(2)
+check("put back as built with the rest", params:get("fxh_tape_cal_mode") == 1 and not TapeView.deck.in_menu())
+params:set("fxh_tape_cal_speed", 1)
+for _, name in ipairs({ 2, 3, 5, 4 }) do
   params:set("fxh_tape_machine", name)
   Tape.at = 20
   check("the deck draws machine " .. name, pcall(redraw))
