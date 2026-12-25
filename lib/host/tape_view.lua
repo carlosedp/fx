@@ -9,13 +9,16 @@
 --   K3        record on / off, or wait for a signal; one step
 --             before track 1, on the tape, its menu
 --   E3 one step past 3+4 is for editing: K2 lifts, K3 drops
+--             There K1 + K2 splits or joins, K1 + E2 slides a take and
+--             K1 + E3 moves the loop along by its length
 --   K1 + E1   speed, through slow into backwards
 --   K1 + K2   loop on / off
 --   K1 + K3   undo the last take, and redo it
 --
 -- TRACKS, the tape's mixer, with the gestures of MIX:
 --
---   E2 track, E3 level, K1 + E3 pan, K2 where it plays, K3 mute
+--   E2 track, E3 level, K1 + E3 pan, K2 where it plays, K3 mute;
+--   held, K1 + K2 is break and K1 + K3 chop; K1 + E2 sets its size
 
 local Meter = require 'fx/lib/meter'
 local Player = require 'fx/lib/host/player'
@@ -87,6 +90,8 @@ local function menu_rows()
       { "loop ends here", function() Tape.loop_here("end") end },
       { "track", id = "fxh_tape_target" },
       { "copy to clip", function() Tape.lift(true) end },
+      { "lift all tracks", function() Tape.lift(false, true) end },
+      { "merge drop on " .. params:string("fxh_tape_target"), function() Tape.drop(true) end },
       { "erase track " .. params:string("fxh_tape_target"), Tape.erase },
       { "rename tape...", Tape.ask_rename },
       { "delete tape...", Tape.ask_delete },
@@ -160,6 +165,7 @@ local function place_text(at)
 end
 
 function Deck.key(n, z)
+  Tape.slide_done()
   if n == 1 then held = z == 1 return end
   if n == 2 and z == 0 then down = nil end
   if z ~= 1 then return end
@@ -167,17 +173,21 @@ function Deck.key(n, z)
   Tape.note = nil
   if not Tape.name then
     open_menu()
+  elseif n == 2 and alt() and on == "edit" then
+    Tape.split()
   elseif n == 2 and alt() then
     params:set("fxh_tape_loop", params:get("fxh_tape_loop") % 2 + 1)
   elseif n == 2 and on == "edit" then
     Tape.lift()
   elseif n == 2 then
+    local press, at_start = {}, not Tape.playing and Tape.at < 0.05
     Tape.toggle()
-    local press = {}
     down = press
     clock.run(function()
       clock.sleep(HOLD)
-      if down == press then Tape.locate(0) end
+      if down ~= press then return end
+      -- from the start there is nowhere to go back to: to the last take's end
+      if at_start then Tape.to_end() else Tape.locate(0) end
     end)
   elseif n == 3 and alt() then
     Tape.undo()
@@ -214,16 +224,32 @@ end
 --- Does the deck want E1 for itself? With K1 it is the speed.
 function Deck.takes_e1() return alt() and Tape.name ~= nil and not menu end
 
+-- The take is put down when K1 is let go. That never reaches the page after a
+-- press too short for norns' menu key, so a clock looks after it as well.
+local function slide(d)
+  local new = Tape.sliding == nil
+  Tape.slide(d)
+  if not new or not Tape.sliding then return end
+  clock.run(function()
+    repeat clock.sleep(0.5) until not alt()
+    Tape.slide_done()
+  end)
+end
+
 function Deck.enc(n, d)
   if menu then menu_enc(n, d) return end
   Tape.note = nil
   if n == 1 then
     Tape.turn_speed(d * (math.abs(d) > 1 and 2 or 1))
-    if Tape.recording or Tape.waiting then Tape.note = "speed changes after the take" end
+    if Tape.speed_waits() then Tape.note = Tape.waiting and "speed changes after the take" or "it turns after the take" end
+  elseif n == 2 and alt() and on == "edit" then
+    slide(d)
   elseif n == 2 and alt() then
     Tape.move_loop("start", d)
   elseif n == 2 then
     Tape.locate(Tape.step(Tape.at, d, 0.25, 1))
+  elseif n == 3 and alt() and on == "edit" then
+    Tape.shift_loop(d > 0 and 1 or -1)
   elseif n == 3 and alt() then
     Tape.move_loop("end", d)
   elseif n == 3 then
@@ -517,6 +543,8 @@ local ICONS = {
   loop = { "....#..", ".#####.", "#...#..", "#.....#", "..#...#", ".#####.", "..#...." },
   lift = { "...#...", "..###..", ".#####.", "...#...", ".......", "#.....#", "#######" },
   drop = { "...#...", "...#...", ".#####.", "..###..", "...#...", "#.....#", "#######" },
+  split = { ".#...#.", ".#...#.", "..#.#..", "...#...", "..#.#..", "##...##", "##...##" },
+  join = { ".......", "#.....#", "##...##", "#######", "##...##", "#.....#", "......." },
   undo = { "..#....", ".#.....", "######.", ".#....#", "..#...#", "......#", "..####." },
 }
 
@@ -530,12 +558,13 @@ end
 
 local function draw_keys()
   local k2, k3 = "play", "record"
-  if alt() then k2, k3 = "loop", "undo" elseif on == "tape" then k3 = "menu"
+  if alt() then k2, k3 = on == "edit" and (Tape.split_action() or "split") or "loop", "undo" elseif on == "tape" then k3 = "menu"
   elseif on == "edit" then k2, k3 = "lift", "drop" end
   if not Tape.name then k2, k3 = "menu", "menu" end
   -- an open ring is a take that starts with a signal; it blinks while it waits
   if k3 == "record" and (Tape.threshold() or Tape.waiting) and not Tape.recording then k3 = "wait" end
   local lit = k2 == "play" and Tape.playing or k2 == "lift" and Tape.selection() ~= nil or k2 == "loop" and params:get("fxh_tape_loop") == 2
+    or (k2 == "split" or k2 == "join") and Tape.split_action() ~= nil
   if k2 == "play" and Tape.speed() < 0 then k2 = "back" end
   draw_icon(k2, 13, lit and 15 or 5)
   lit = k3 == "record" and Tape.recording or k3 == "wait" and Tape.waiting and util.time() * 2 % 1 < 0.6 or k3 == "menu" or k3 == "drop" and Tape.clip ~= nil or k3 == "undo" and Tape.can_undo
@@ -565,6 +594,8 @@ end
 -- clip would reach, as a line through the chosen ones
 local function draw_edit(target)
   local from, to = Tape.selection()
+  local s = Tape.sliding
+  if s then from, to = s.from + s.by, s.to + s.by end
   if from then
     screen.level(12)
     screen.rect(lane_x(from), LANE_Y - 2, math.max(1, lane_x(to) - lane_x(from)), 1)
@@ -572,7 +603,7 @@ local function draw_edit(target)
   end
   if Tape.clip then
     local a, b = lane_x(Tape.at), lane_x(Tape.at + Tape.clip.length)
-    for _, i in ipairs(target) do
+    for _, i in ipairs(#Tape.clip.spans == TRACKS and { 1, 2, 3, 4 } or target) do
       screen.level(util.time() * 2 % 1 < 0.6 and 15 or 0)
       screen.rect(a, LANE_Y + (i - 1) * 4 + 1, math.max(1, b - a), 1)
       screen.fill()
@@ -602,6 +633,10 @@ function Deck.redraw()
 
   if Tape.note then
     draw_banner(Tape.note)
+  elseif Tape.sliding then
+    draw_banner("slide", string.format("%+.2f s", Tape.sliding.by))
+  elseif alt() and on == "edit" and params:get("fxh_tape_loop") == 1 then
+    draw_banner("K2 " .. (Tape.split_action() or "split"), "E2 slide")
   elseif alt() and Tape.name then
     draw_banner("loop " .. params:string("fxh_tape_loop"),
       place_text(params:get("fxh_tape_loop_start")) .. " > " .. place_text(params:get("fxh_tape_loop_end")))
@@ -644,9 +679,13 @@ function Deck.redraw()
     screen.fill()
     local silent = Tape.muted[i] or params:get("fxh_tape_return_" .. i) == 1
     screen.level(silent and 2 or armed and (Tape.recording and 15 or 10) or 5)
-    for _, s in ipairs(Tape.spans[i]) do
-      local a = lane_x(s[1])
-      screen.rect(a, y, math.max(1, lane_x(s[2]) - a), 3)
+    for k, s in ipairs(Tape.spans[i]) do
+      local by = Tape.slid(i, s)
+      local a, b = lane_x(s[1] + by), lane_x(s[2] + by)
+      -- takes that touch are told apart by a gap
+      local after = Tape.spans[i][k + 1]
+      if after and b > a + 1 and lane_x(after[1] + Tape.slid(i, after)) == b then b = b - 1 end
+      screen.rect(a, y, math.max(1, b - a), 3)
       screen.fill()
     end
   end
@@ -673,14 +712,24 @@ local Tracks = {}
 local STRIP_W = 32
 local TOP, BOTTOM = 20, 46 -- fader travel
 local track = 1
+local size_shown = 0 -- until when the chop size is shown instead of the pan
 
 local function id(key, i) return "fxh_tape_" .. key .. "_" .. (i or track) end
+
+local HELD = { [2] = "fxh_tape_break", [3] = "fxh_tape_chop" }
+
+--- A key has gone up, on whatever page: break and chop end with it.
+function Tracks.release(n)
+  if HELD[n] and params:get(HELD[n]) == 1 then params:set(HELD[n], 0) end
+end
 
 function Tracks.key(n, z)
   if n == 1 then held = z == 1 return end
   if z ~= 1 then return end
   Tape.note = nil
-  if n == 2 then
+  if HELD[n] and alt() then
+    params:set(HELD[n], 1)
+  elseif n == 2 then
     params:set(id("return"), params:get(id("return")) % 3 + 1)
   elseif n == 3 then
     params:set(id("mute"), Tape.muted[track] and 0 or 1)
@@ -689,7 +738,10 @@ end
 
 function Tracks.enc(n, d)
   Tape.note = nil
-  if n == 2 then
+  if n == 2 and alt() then
+    params:delta("fxh_tape_chop_size", d > 0 and 1 or -1)
+    size_shown = util.time() + 1
+  elseif n == 2 then
     track = util.clamp(track + (d > 0 and 1 or -1), 1, TRACKS)
   elseif n == 3 and alt() then
     params:delta(id("pan"), d)
@@ -708,7 +760,11 @@ end
 function Tracks.redraw()
   screen.level(15)
   screen.move(127, 7)
-  if alt() then
+  if params:get("fxh_tape_break") == 1 then
+    screen.text_right("break")
+  elseif params:get("fxh_tape_chop") == 1 or util.time() < size_shown then
+    screen.text_right("chop " .. params:string("fxh_tape_chop_size"))
+  elseif alt() then
     screen.text_right(pan_text(params:get(id("pan"))))
   else
     screen.text_right(Tape.muted[track] and "muted" or Player.db(params:get(id("level"))))

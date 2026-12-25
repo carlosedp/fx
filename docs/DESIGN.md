@@ -526,8 +526,25 @@ norns, so the mod could offer it later.
   are written a block late, as a slow play head still reads around the place
   that has just been passed. The filter against aliasing on a slow tape is
   late by one place at any speed, which is taken back.
-- **A take has one speed.** Changing it during a take would swap the record
-  synth too. Lua holds the change back until the take has ended.
+- **Changing the speed during a take** from normal swaps both synths, as only the
+  `...Vari` ones can change it. The record synths' fades add up to one, and a take
+  that is to end at a line hands that over too. The direction stays: Lua
+  draws a take in one direction, so a turn is held back until the take has ended.
+- **A control that is compared with a position must change in one step**
+  (`steady`). In audio-rate maths a control is spread over a block when it
+  changes, so a new grid size sweeps over the tape and crosses the position on
+  its way.
+- **Takes are parts of a lane, not of the sound.** Split and join only change
+  the list of parts. A take joins what it overlaps, but not what it only touches.
+- **Slide is one edit** (copy, silence, put), so one undo takes it back. While K1
+  is held only the picture moves, as each edit writes the track to disk.
+- **Merging is done in sclang**, by way of files: the server can add buffers up
+  only by playing them, which takes as long as they are.
+- **The loop moved by its own length** starts a play synth at the old one's place.
+  Its Phasor wraps that into the new loop: the same place within it, to the sample.
+- **Chop and break act on what is read, not on the position**, which runs on. So
+  the click, a take and the grid do not notice, and the tape is in time
+  afterwards. Chop lets go at the end of a piece, where the jump is in a dip.
 - **Input level**: the direct synth, which always runs, also meters the main
   bus just before the direct tracks join: exactly what a take would hold.
 - **K3 is record, except on the tape's name**, where it opens the menu. The

@@ -28,11 +28,19 @@
 -- K1 + E1 speed, reverse
 -- K1 + E2, E3 loop points
 -- K1 + K2 loop, K1 + K3 undo
+-- E3 past 3+4 is edit:
+-- K2 lift, K3 drop
+-- K1 + K2 split / join
+-- K1 + E2 slide a take
+-- K1 + E3 move the loop on
 --
 -- TRACKS
 -- E2 track, E3 level
 -- K1 + E3 pan
 -- K2 plays where, K3 mute
+-- hold K1 + K2 break
+-- hold K1 + K3 chop
+-- K1 + E2 chop size
 --
 -- needs the fx mod enabled
 --
@@ -145,6 +153,7 @@ end
 function key(n, z)
   if not running then return end
   Meter.listen()
+  if z == 0 then TapeView.tracks.release(n) end
   if page == 1 then
     Console.key(n, z)
   elseif page == 2 then

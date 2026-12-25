@@ -211,8 +211,8 @@ The meters show the rack's input on `in`, each send's effects on its `ret`,
 and the rack's output on `out`. The line above the faders shows what K2 does
 on each strip.
 
-Play and each strip's mute are also params (PARAMETERS > EDIT > file player
-> play, and the **mutes** group), so they can be mapped to MIDI buttons. They
+Play and the mute of each strip are also params, so you can map them to MIDI buttons.
+You find them in PARAMETERS > EDIT, in the **file player** and **mutes** groups. They
 are not saved: loading a PSET never starts the file or leaves a strip muted.
 
 ### RACK
@@ -230,13 +230,13 @@ input routing, and loading and saving scenes.
 A player for mono or stereo sound files in `dust/audio`, playing into the rack
 like an engine. The file streams from disk, so it can be any length.
 
-| control | does             |
-| ------- | ---------------- |
-| K3      | choose a file    |
-| K2      | play / stop      |
-| K1 + K2 | loop on / off    |
-| E2      | seek             |
-| E3      | file level       |
+| control | does          |
+| ------- | ------------- |
+| K3      | choose a file |
+| K2      | play / stop   |
+| K1 + K2 | loop on / off |
+| E2      | seek          |
+| E3      | file level    |
 
 The top right shows `loop` or `once`. For K1 + K2, hold K1 for a moment
 first, as on the RACK page: the hint at the bottom changes to `K2 loop off`
@@ -247,178 +247,254 @@ first, as on the RACK page: the hint at the bottom changes to `K2 loop off`
 
 ![TAPE: the deck while recording to tracks 3 and 4](docs/img/fx-tape.png)
 
-A four-track recorder wrapped around the rack: it records what leaves the
-rack, and its tracks can go back in.
+A four-track recorder. It records what comes out of the rack, and you can play
+its tracks back through the rack again.
 
-| control | does |
-| ------- | ---- |
-| E2 | move along the tape |
-| E3 | the track or pair to record; one step before track 1 is the tape itself |
-| K2 | play / stop; the stop after a take goes back to where it began |
-| K2 held | go to the start of the tape |
-| K3 | record on / off; on the tape, its menu |
-| E3 one step past 3+4 | edit: K2 lifts, K3 drops |
-| K1 + E1 | speed, through slow into backwards |
-| K1 + E2, K1 + E3 | loop start, loop end |
-| K1 + K2 | loop on / off |
-| K1 + K3 | undo the last take; again to redo it |
+| control          | does                                                                        |
+| ---------------- | --------------------------------------------------------------------------- |
+| E2               | move along the tape                                                         |
+| E3               | choose what to record to: a track, or a pair for stereo                     |
+| K2               | play / stop; the first stop after a take goes back to where the take began  |
+| hold K2          | go to the start of the tape; from the start, go to the end of the last take |
+| K3               | start or stop recording                                                     |
+| K1 + E1          | change the speed; keep turning left to run backwards                        |
+| K1 + E2, K1 + E3 | move the loop start, move the loop end                                      |
+| K1 + K2          | turn the loop on or off                                                     |
+| K1 + K3          | undo the last take; press again to redo it                                  |
 
-All of the tape's controls on one page, next to those of the OP-1:
-[docs/TAPE_CONTROLS.md](docs/TAPE_CONTROLS.md).
+E3 also goes one step further at each end of the tracks. To the left of track 1
+is the **tape menu**, and to the right of 3+4 is **edit**. Both are explained below.
 
-The bars between the reels show the level a take would get, also while the
-tape is stopped: one for a single track, two for a pair, with the peak held.
-Under them the tape runs past the erase, record and play heads, each lit while
-it works. The icon left of the reels is K2, the one on the right K3: play and
-record, lit while they are on, loop and undo while K1 is held, or the tape
-menu. The lit squares are the tracks a take goes to. 
+If you know the OP-1, [docs/TAPE_CONTROLS.md](docs/TAPE_CONTROLS.md) shows its
+controls next to these.
 
-**First take.** Press K3 for the tape menu and choose `new tape...`. Pick a
-track or a pair with E3 and press K3: the tape starts and records until the
-next K3. K2 stops it and goes back to where the take began, so K2 again plays
-it. That happens once per take, and not if you move the tape first: otherwise
-K2 stops where the tape is. Hold K2 to go to the start of the tape. The four lanes show where each track holds a recording.
+**What the screen shows.** The icons beside the reels show what K2 (left) and K3
+(right) do right now. The bars between the reels show how loud your next take would
+be, even when the tape is stopped. At the bottom there is a lane for each track. The
+blocks on it are your takes, and the lit squares on the left show which tracks you
+will record to.
 
-**Overdub.** Leave the recorded tracks on `direct`: you hear them, but only
-the new sound is recorded.
+#### Recording
 
-**The tape menu.** Turn E3 left past track 1, until the tape's name is bright,
-and press K3. E2 moves, K3 chooses (E3 changes an option), K2 closes. It loads,
-makes, renames and deletes tapes, erases the chosen track (K1 + K3 brings it
-back), sets the record mode, and puts a loop point where the tape is.
+**Your first take.**
 
-**Lift and drop.** Choose the track or pair, then turn E3 one step past `3+4`.
-The bar over the lanes is what K2 lifts: the loop if it is on, otherwise the
-recorded part under the head. Move the tape and drop it with K3; the blinking
-line shows how far it will reach. The tape moves to the end of what was
-dropped, so pressing K3 again repeats it. The clip can go on another tape, and
-one track's clip can fill a pair. To copy without lifting use `copy to clip`
-in the tape menu. K1 + K3 takes back a lift or a drop.
+1. Turn E3 left until the tape's name lights up, and press K3 to open the tape menu.
+   Choose `new tape...`.
+2. Turn E3 to choose a track or a pair.
+3. Press K3. The tape starts and records.
+4. Press K3 to stop recording, or K2 to stop the tape. K2 also goes back to where the
+   take began, so you can press K2 again to hear it.
 
-**Playing in time.** `grid...` in the tape menu:
+A single track records in mono and a pair records in stereo. You can't move along the
+tape while it records.
 
-| row | does |
-| --- | ---- |
-| grid | off, or lines every bar, beat, half or quarter beat |
-| tempo | the tape's, kept with it; a new tape takes that of norns |
-| beats per bar | 1 to 12 |
-| takes | begin and end on the grid while the tape runs, or at once |
-| count in | one or two bars of click before a take from a stopped tape |
-| click | also while the tape runs |
-| click level | for both |
+**Overdub.** New takes are added to what is already on the track, so nothing is lost.
+If you want to record over the old sound instead, set `record mode` to `replace` in
+the tape menu. You hear the other tracks while you record, but they don't end up in
+the new take.
 
-With a grid E2 and the loop points move from line to line, and the time at the
-top reads as bar, beat and sixteenth. Small marks under the lanes are the
-bars. A drop lands on the nearest line, and the tape then moves to the first
-line after the clip: a take that ended a little early still repeats in time.
+**Undo.** K1 + K3 takes back the last thing you did to the tape: a take, a lift, a
+drop, a slide or an erase. Press it again to redo it. There is one level of undo.
 
-To build a loop: set the grid to `bar`, `count in` to `1 bar`, and place the loop
-points with K1 + E2 and K1 + E3. Turn the loop on with K1 + K2, press K3 and
-play. Every pass adds a layer.
+**Start on the first sound.** Set `take starts` to `on signal` in the tape menu, and
+K3 won't record right away. The record icon blinks and the tape waits until it hears
+something. If the tape is already playing, it keeps playing and starts recording at
+the first sound. Press K3 again to cancel. If noise starts it too early, raise
+`signal level`. The marks beside the bars show where that level is.
 
-**Punching in.** With a grid, K3 on a running tape waits: the deck shows `to line`,
-and the take begins at the next line. K3 again ends it at the next line after
-that; press it once more while it waits to end it right there. K2 always stops at
-once. For example, with the grid at `bar`, press K3 anywhere in the bar before you
-play, and again anywhere in your last bar: the take is whole bars and nothing else.
+#### The tape menu
 
-The count and the click are never recorded. The click follows the tape, so at
-half speed it is half as fast. With a grid, the tape's tempo is also set as
-norns' own, for effects that follow it, unless norns follows an outside clock.
-Changing the tempo moves the lines, not what is recorded.
+Turn E3 left past track 1, until the tape's name lights up, and press K3. In the menu,
+E2 moves between the rows, K3 chooses a row, E3 changes its value and K2 closes the
+menu.
 
-**Speed and reverse.** Hold K1 and turn E1: down to 25%, then backwards, up to
-200% either way, with a stop at 100%. Whatever is not normal shows at the
-right of the reels, and the play icon points the way the tape runs. The pitch
-goes with the speed, and changes glide as on a real transport. `speed` and
-`reverse` are in the tape menu too, and among the params for MIDI.
+This is where you load, make, rename and delete tapes, and choose how the tape sounds
+and records. Tapes are 1, 3 or 5:49 minutes long. Each take is saved when it ends, in
+`dust/audio/fx/tapes`.
 
-Record at another speed and play at normal speed to change what you play: at
-50% it comes out an octave up and twice as fast, at 200% an octave down.
-Record with the tape running backwards, and it plays reversed. A slow tape
-holds less treble. A take keeps the speed it began with; a change made
-meanwhile comes after it. Backwards from the start of the tape, K2 begins at
-its end.
+#### Editing
 
-**Machines.** `machine` in the tape menu chooses what the tape runs on. It is
-kept with the tape, and a new tape goes on the machine that is there.
+Turn E3 right past `3+4`. You are now in edit, and the keys work on the takes that are
+already on the tape. They work on the track or pair you had chosen before. Turn E3
+back to the left when you want to play and record again.
 
-| machine | sounds like |
-| ------- | ----------- |
-| clean | exactly what was recorded |
-| studio | a large open-reel machine in good order: slight saturation, very little hiss |
-| vintage | an old one: more bass, softer highs, saturates earlier, drifts a little |
-| cassette | a four-track cassette recorder: narrow, hissy, compressed, unsteady, and the tracks leak into each other |
-| minidisc | no hiss and no drift, but lossy coding, and a hard ceiling where it clips |
+| control | does in edit                                                 |
+| ------- | ------------------------------------------------------------ |
+| E2      | move along the tape                                          |
+| K2      | lift: take the sound off the tape and keep it in memory      |
+| K3      | drop: put what you lifted on the tape, where the tape is now |
+| K1 + K2 | split the take under the head in two, or join two takes      |
+| K1 + E2 | slide the take under the head to another place               |
+| K1 + E3 | move the whole loop along by its own length                  |
+| K1 + K3 | undo                                                         |
+
+The white line across the lanes is the head. A thin bar above the lanes shows what
+K2 would lift.
+
+**Lift and drop.** Move the tape until the take is under the head and press K2 to lift
+it. Move to another place and press K3 to drop it there. The tape then moves to the
+end of what you dropped, so you can keep pressing K3 to repeat it. You can choose
+another track before you drop, or even load another tape.
+
+If the loop is on, K2 lifts everything inside the loop instead of a single take. To
+keep the original where it is, use `copy to clip` in the tape menu instead of K2.
+
+**Split and join.** Hold K1 and press K2 to cut the take where the head is. You don't
+hear a difference, but you can now lift or slide each part on its own. A small gap in
+the lane shows where the split is. Do the same on a split to join the two parts
+again. It also joins two takes when the head is in the empty space between them.
+
+**Slide.** Hold K1 and turn E2 to move a take earlier or later. Let go of K1 to leave
+it there. It stops when it reaches the next take. Turn slowly to move it by a
+hundredth of a second at a time. With a grid, the start of the take moves from line
+to line.
+
+**All four tracks at once.** `lift all tracks` in the tape menu lifts the same piece
+from every track, and K3 then puts it back on all four. To mix it down instead, choose
+a track or a pair and use `merge drop`. It uses the level and pan of each track and
+leaves muted tracks out.
+
+#### Loops and playing in time
+
+Hold K1 and turn E2 and E3 to set where the loop starts and ends, then press K1 + K2
+to turn it on.
+
+In edit, K1 + E3 moves the loop along by its own length. If the tape is playing, it
+jumps to the same place in the new part, so it stays in time. Set the loop to one
+part of a song, for example, and use this to play the parts in any order.
+
+Choose `grid...` in the tape menu if you want to work with bars and beats:
+
+| row           | does                                                                |
+| ------------- | ------------------------------------------------------------------- |
+| grid          | puts lines on the tape every bar, beat, half beat or quarter beat   |
+| tempo         | the tempo of this tape; a new tape starts with the tempo of norns   |
+| beats per bar | 1 to 12                                                             |
+| takes         | start and stop recording on the grid, or as soon as you press K3    |
+| count in      | one or two bars of click before recording, when the tape is stopped |
+| click         | keeps the click on while the tape runs                              |
+| click level   | how loud the click is                                               |
+
+With a grid, E2 and the loop points move from line to line, and what you drop lands on
+the nearest line. The time at the top is shown as bar, beat and sixteenth, and small
+marks under the lanes show the bars. The click is never recorded. If you change the
+tempo later, the lines move but your recordings stay as they are.
+
+The tape's tempo also becomes the tempo of norns, so that delays and other effects
+follow it. This doesn't happen when norns follows an outside clock.
+
+**Build a loop.** Set the grid to `bar` and `count in` to `1 bar`. Set the loop start
+and end, turn the loop on, press K3 and play. Every time the loop goes round, what you
+play is added on top.
+
+**Punch in while the tape runs.** Press K3 a little early. The screen shows `to line`,
+and recording starts at the next line. Press K3 again and it stops at the next line
+after that. If you can't wait for the line, press K3 once more to stop right away. K2
+always stops right away.
+
+#### Speed and reverse
+
+Hold K1 and turn E1. The tape slows down to 25%, and if you keep turning it runs
+backwards. To the right it goes up to 200%. The pitch changes with the speed, as on a
+real tape. The speed is shown beside the reels when it isn't 100%.
+
+What you record at one speed changes when you play it at another:
+
+- Record at 50% and play at 100%: it sounds an octave higher and twice as fast.
+- Record at 200% and play at 100%: it sounds an octave lower and half as fast.
+- Record backwards and play forwards: it plays in reverse.
+
+You can also change the speed while you record, for pitch bends and tape stops that
+stay on the tape. The tape can't change direction in the middle of a take, so it waits
+until the take has ended.
+
+#### Machines
+
+`machine` in the tape menu chooses what kind of recorder the tape runs on. Each tape
+remembers its own.
+
+| machine  | sounds like                                                                                     |
+| -------- | ----------------------------------------------------------------------------------------------- |
+| clean    | exactly what you recorded                                                                       |
+| studio   | a large tape machine in good shape: slight saturation, very little hiss                         |
+| vintage  | an older one: more bass, softer highs, more saturation, and it drifts a little                  |
+| cassette | a four-track cassette recorder: narrow, hissy and unsteady, and the tracks leak into each other |
+| minidisc | no hiss or drift, but compressed like a minidisc, with harsh clipping                           |
 
 ![The machines while recording: studio, vintage, cassette and minidisc](docs/img/fx-machines.png)
 
-`wear` makes any of them worse: speed drifts, highs fade, hiss rises and the
-sound drops out now and then. A worn minidisc skips: the last moment repeats
-until the laser finds its way again.
+`wear` makes the machine older. The speed drifts more, the highs fade, the hiss gets
+louder and the sound drops out now and then. A worn minidisc skips instead.
 
-`calibrate...` opens the machine. E2 and E3 work as in the menu, `as built`
-puts everything back, and K2 returns to the menu.
+`calibrate...` lets you adjust the machine. `as built` puts everything back, and K2
+returns to the tape menu.
 
-| setting | does |
-| ------- | ---- |
-| record level | hotter saturates more; the loudness of quiet sounds stays |
-| bias | below 0 is bright and distorted, above 0 is dull |
-| azimuth error | a tilted playback head: highs go |
-| built for speed | the speed the machine was made to run at: half has less treble, more hiss and more drift; double the opposite. The pitch does not change |
-| wow, flutter | slow and fast speed errors, as a share of the machine's own |
-| hiss, crosstalk | more or less than the machine's own |
+| setting         | does                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------- |
+| record level    | higher values saturate more; quiet sounds stay as loud as they were                   |
+| bias            | below 0 is brighter and more distorted, above 0 is duller                             |
+| azimuth error   | tilts the playback head, which takes away highs                                       |
+| built for speed | a slower machine has less treble, more hiss and more drift; the pitch does not change |
+| wow, flutter    | how much the speed drifts slowly (wow) and quickly (flutter)                          |
+| hiss, crosstalk | how much noise there is, and how much the tracks leak into each other                 |
 
-The minidisc has only these:
+The minidisc has its own settings:
 
-| setting | does |
-| ------- | ---- |
-| record level | hotter clips, hard |
-| disc mode | `long` and `longest` code more coarsely: duller, with a watery top |
-| laser error | makes it skip, like wear |
+| setting      | does                                                                         |
+| ------------ | ---------------------------------------------------------------------------- |
+| record level | higher values clip hard                                                      |
+| disc mode    | `long` and `longest` compress more, so the sound gets duller and more watery |
+| laser error  | makes it skip                                                                |
 
-Record level, bias, saturation, disc mode and the record side's bandwidth are printed on
-the tape with a take, so choose them before it. The rest is heard on playback and can be changed at any
-time. Bouncing prints it, and every bounce adds more, as on a real machine.
-Wow, flutter and skips pause while a track is recorded onto itself through the rack.
+Some of this is recorded with the take and can't be changed afterwards: record level,
+bias, saturation, disc mode, and part of the lost treble. Set those before you record. You can change
+the rest at any time, because it is only added when the tape plays.
 
-**Start on the first sound.** In the tape menu set `take starts` to `on
-signal`. The record icon becomes a ring. K3 arms the tape: the ring blinks and
-the tape stands still until the sound leaving the rack is louder than `signal
-level`, shown by the marks beside the VU. If the tape is already playing it
-goes on, and the take punches in with the sound. K3 again calls it off. If
-hum or an effect's tail starts it too early, raise the level.
+#### Effects and bouncing
 
-**Print effects onto a track.** On TRACKS, set the track to `rack`, load the effects, and
-record to that same track. The sound keeps its place on the tape. K1 + K3
-brings the dry track back.
+**Record an effect onto a track.** On the TRACKS page, set the track to `rack` and load
+the effects you want. Then record to that same track. The effect replaces the dry
+sound, in the same place on the tape. Undo brings the dry track back.
 
-**Bounce 1+2 to 3+4.** Set tracks 1 and 2 to `rack`, 3 and 4 to `direct`,
-and record to `3+4`. Turn `in` and `file` down on MIX first, or they will be
-on it too.
+**Bounce tracks 1 and 2 to 3+4.** On the TRACKS page, set tracks 1 and 2 to `rack`,
+and 3 and 4 to `direct`. Record to `3+4`. If you don't want your inputs or the sound
+file in the bounce, turn `in` and `file` down on the MIX page first.
 
-A single track records in mono, a pair in stereo. Takes add to
-what is on the track, so a loop builds up layers; set `record mode` to
-`replace` to overwrite. A track playing through the rack is always replaced.
-Moving the position is blocked while recording. Tapes of 1, 3 or 5:49 minutes
-are held in memory and saved after each take to `dust/audio/fx/tapes`.
-Params to map to MIDI are in PARAMETERS > EDIT > tape.
+A track that plays through the rack is always replaced when you record to it, even
+when `record mode` is `add`. Otherwise you would hear it twice.
+
+The tape's settings are also in PARAMETERS > EDIT > tape, and you can map most of them
+to MIDI. [docs/TAPE_CONTROLS.md](docs/TAPE_CONTROLS.md#midi) lists which ones.
 
 ### TRACKS
 
-The tape's mixer, with the gestures of MIX.
+The mixer for the tape. It works like the MIX page.
 
 ![TRACKS: a strip per track, the fourth one muted](docs/img/fx-tracks.png)
 
-| control | does |
-| ------- | ---- |
-| E2      | choose a track |
-| E3      | its level |
-| K1 + E3 | its pan |
-| K2      | where it plays: direct, off, rack |
-| K3      | mute |
+| control      | does                                                             |
+| ------------ | ---------------------------------------------------------------- |
+| E2           | choose a track                                                   |
+| E3           | set its level                                                    |
+| K1 + E3      | set its pan                                                      |
+| K2           | choose where it plays: `direct`, `off` or `rack`                 |
+| K3           | mute it                                                          |
+| hold K1 + K2 | break: silence the tape for as long as you hold it               |
+| hold K1 + K3 | chop: repeat a short piece for as long as you hold it            |
+| K1 + E2      | set how long that piece is, from one beat to an eighth of a beat |
 
-Mutes are not saved. Levels, pans and returns are kept with each tape.
+A track set to `direct` goes straight to the output, without effects. `rack` sends it
+through the effects.
+
+**Break and chop** are for playing live. The tape keeps running underneath, so when
+you let go the music is where it would have been, still in time. Chop follows the
+tape's tempo, so set that in the `grid...` menu first. When you let go of chop, it
+finishes the piece it is on.
+
+Break and chop change what the tape plays, not what is on it. To keep them, set the
+tracks to `rack` and record to another track.
+
+Each tape remembers its levels, pans and where the tracks play. Mutes are not saved.
 
 ### Good to know
 
