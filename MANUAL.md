@@ -263,6 +263,9 @@ rack, and its tracks can go back in.
 | K1 + K2 | loop on / off |
 | K1 + K3 | undo the last take; again to redo it |
 
+All of the tape's controls on one page, next to those of the OP-1:
+[docs/TAPE_CONTROLS.md](docs/TAPE_CONTROLS.md).
+
 The bars between the reels show the level a take would get, also while the
 tape is stopped: one for a single track, two for a pair, with the peak held.
 Under them the tape runs past the erase, record and play heads, each lit while
