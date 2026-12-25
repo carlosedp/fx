@@ -93,6 +93,7 @@ local function menu_rows()
       { "lift all tracks", function() Tape.lift(false, true) end },
       { "merge drop on " .. params:string("fxh_tape_target"), function() Tape.drop(true) end },
       { "erase track " .. params:string("fxh_tape_target"), Tape.erase },
+      { params:get("fxh_tape_loop") == 2 and "save loop as file" or "save mix as file", Tape.save_mix_file },
       { "rename tape...", Tape.ask_rename },
       { "delete tape...", Tape.ask_delete },
     }) do table.insert(rows, row) end
@@ -241,7 +242,7 @@ function Deck.enc(n, d)
   Tape.note = nil
   if n == 1 then
     Tape.turn_speed(d * (math.abs(d) > 1 and 2 or 1))
-    if Tape.speed_waits() then Tape.note = Tape.waiting and "speed changes after the take" or "it turns after the take" end
+    if Tape.speed_waits() then Tape.note = Tape.mixing and "saving the mix" or Tape.waiting and "speed changes after the take" or "it turns after the take" end
   elseif n == 2 and alt() and on == "edit" then
     slide(d)
   elseif n == 2 and alt() then
@@ -651,7 +652,7 @@ function Deck.redraw()
     screen.move(0, 18)
     screen.text(Tape.name and string.sub(Tape.name, 1, 7) or "no tape")
   end
-  local state = Tape.waiting and (Tape.counting and "count" or Tape.punching and "to line" or "armed")
+  local state = Tape.mixing and "mixing" or Tape.waiting and (Tape.counting and "count" or Tape.punching and "to line" or "armed")
     or Tape.closing and "to line" or Tape.busy and "saving" or Tape.name and not Tape.ready and "loading"
     or Tape.speed() ~= 1 and util.round(Tape.speed() * 100) .. "%"
     or params:get("fxh_tape_mode") == 1 and "replace"

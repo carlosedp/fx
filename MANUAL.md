@@ -463,6 +463,25 @@ file in the bounce, turn `in` and `file` down on the MIX page first.
 A track that plays through the rack is always replaced when you record to it, even
 when `record mode` is `add`. Otherwise you would hear it twice.
 
+**Save the mix as a file.** Choose `save mix as file` in the tape menu. The tape plays
+from the first take to the end of the last one, and what you hear is saved as a stereo
+WAV file: the levels and pans from TRACKS, the effects, and anything you play along with
+it. It keeps going until the echoes and reverb have faded out. Muted tracks and the
+click are left out, and so are the reverb and compressor of norns itself.
+
+This takes as long as the music does. The screen shows `mixing` until the file is ready,
+and then its name. Press K2 if you want to cancel; nothing is saved then. You can use
+break and chop during the mix, and they will be in the file.
+
+If the loop is on, the row is called `save loop as file` and you get only the loop. The
+tape goes round twice and the second time is saved, so the echoes from the end of the
+loop carry over into its start. The file has the exact length of the loop, so it
+repeats cleanly in a sampler or another program.
+
+The files are in `dust/audio/fx/mixes`, named after the tape. You can play them on the
+FILE page. If your mix is louder than full scale, the file still holds all of it: turn
+it down in your audio program and nothing is clipped.
+
 The tape's settings are also in PARAMETERS > EDIT > tape, and you can map most of them
 to MIDI. [docs/TAPE_CONTROLS.md](docs/TAPE_CONTROLS.md#midi) lists which ones.
 

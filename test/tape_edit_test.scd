@@ -54,6 +54,7 @@ fork { try {
 	SynthDef(\editSrc, { |out, gate = 1, amp = 0.2, freq = 1000|
 		Out.ar(out, SinOsc.ar(freq, 0, amp) ! 2 * EnvGen.kr(Env.asr(0.02, 1, 0.02, \sine), gate, doneAction: 2));
 	}).send(s);
+	SynthDef(\editEcho, { var x = In.ar(0, 2); ReplaceOut.ar(0, x + (DelayN.ar(x, 0.5, 0.3) * 0.5)) }).send(s);
 	SynthDef(\editCap, { |buf| RecordBuf.ar(In.ar(0, 2), buf, loop: 0, doneAction: 2) }).send(s);
 	s.sync;
 	dir = Platform.defaultTempDir +/+ "fx tape edit's test";
@@ -133,6 +134,62 @@ fork { try {
 	check.("and goes round there", d.copyRange(x + 2000, d.size - 2000).maxItem < 0.6001 and: { tape.playing });
 	tape.stop;
 	tape.setLoop(0, 0, 2);
+
+	// the mix as a file
+	x = { |name| var f = SoundFile.openRead(dir +/+ name), a; if(f.isNil) { nil } { a = FloatArray.newClear(f.numFrames * 2); f.readData(a); f.close; a.clump(2).flop.collect(_.as(FloatArray)) } };
+	(1..4).do { |t| fill.(t, { 0 }) };
+	fill.(1, { |i| if(i.inclusivelyBetween(24000, 47999)) { 0.5 } { 0 } });
+	fill.(2, { |i| if(i.inclusivelyBetween(24000, 47999)) { 0.25 } { 0 } });
+	tape.setTrack(1, \pan, -1); tape.setTrack(2, \pan, 1); tape.setTrack(2, \level, 0.5);
+	tape.setClick(1, 0.5);
+	b = Synth(\editEcho, [], FxRack.insertGroup);   // 0.3 s late: a tail
+	tape.setTrack(1, \return, 1);
+	tape.mixdown(dir +/+ "mix.wav", 0.5, 1);
+	2.wait;
+	settle.();
+	a = x.("mix.wav");
+	check.("a mix is saved (% s), and the tape has stopped".format(a !? { (a[0].size / 48000).round(0.01) }),
+		a.notNil and: { events.any { |e| e == [\mixed, dir +/+ "mix.wav"] } } and: { tape.mixing.not } and: { tape.playing.not });
+	check.("it has the levels and pans, and not the click", (a[0][10000] - 0.5).abs < 0.001 and: { (a[1][10000] - 0.125).abs < 0.001 }
+		and: { peak.(a[1], 0, 23000) < 0.13 });
+	check.("and the tail of the effects, to its end", (peak.(a[0], 26000, 36000) - 0.25).abs < 0.001 and: { a[0].size > 50000 } and: { peak.(a[0], 40000, a[0].size - 1) < 0.001 });
+	check.("with nothing left over", (dir +/+ "*.part").pathMatch.isEmpty);
+
+	// a loop: exactly as long, and with the echo of its end in its beginning
+	fill.(1, { |i| i / 192000 }); fill.(2, { 0 });
+	[[1, 24000], [0.5, 48000], [-1, 24000]].do { |p|
+		tape.speed = p[0];
+		tape.setLoop(1, 0.5, 1);
+		tape.mixdown(dir +/+ "loop.wav", 0.5, 1);
+		(1.4 / p[0].abs + 0.3).wait;
+		settle.();
+		a = x.("loop.wav");
+		y = [0.25, 0.75].collect { |v| // dry plus half of what was there 0.3 s before
+			var at = (v * p[1]).asInteger, was = (at - 14400).wrap(0, p[1] - 1);
+			var place = { |n| if(p[0] > 0) { n * p[0] } { 24000 - n } + 24000 / 192000 };
+			(a[0][at] - place.(at) - (place.(was) / 2)).abs };
+		check.("at speed % a loop is saved to the sample (% frames, error %)".format(p[0], a[0].size, y.maxItem.round(1e-5)),
+			a[0].size == p[1] and: { y.maxItem < 0.0002 } and: { tape.playing.not });
+		File.delete(dir +/+ "loop.wav");
+	};
+	tape.speed = 1;
+	tape.setLoop(0, 0, 2);
+
+	// the end of the tape, and calling it off
+	tape.mixdown(dir +/+ "end.wav", 1.5, 2);
+	1.9.wait;
+	settle.();
+	a = x.("end.wav");
+	check.("a mix up to the end of the tape ends too", a.notNil and: { a[0].size > 38000 } and: { tape.mixing.not });
+	tape.mixdown(dir +/+ "off.wav", 0, 2);
+	0.4.wait;
+	x = tape.mixing;
+	tape.stop;
+	settle.();
+	check.("stopping calls it off", x and: { tape.mixing.not } and: { (dir +/+ "off.wav*").pathMatch.isEmpty } and: { events.last == [\mixing, 0] or: { events.last[0] == \input } });
+	tape.setClick(0, 0.5);
+	b.free;
+	2.do { |i| tape.setTrack(i + 1, \pan, 0); tape.setTrack(i + 1, \level, 1); tape.setTrack(i + 1, \return, 2) };
 
 	// speed during a take
 	[0, 1].do { |add|

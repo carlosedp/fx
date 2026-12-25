@@ -28,6 +28,7 @@ local Tape = {
   playing = false,
   recording = false,
   waiting = false, -- armed: the take starts with the first sound
+  mixing = false,  -- the mix is being saved
   busy = false,    -- SC is writing files
   can_undo = false,
   level = { 0, 0, 0, 0 },  -- what each track plays
@@ -243,7 +244,7 @@ function Tape.reset_calibration()
 end
 
 local function send_loop()
-  if loading then return end
+  if loading or Tape.mixing then return end
   engine.tape_loop(params:get("fxh_tape_loop") - 1, params:get("fxh_tape_loop_start"), params:get("fxh_tape_loop_end"))
 end
 
@@ -457,7 +458,7 @@ end
 --- Would this speed have to wait until the take is over? A take can change its
 -- speed but not its direction, and one that has not begun yet neither.
 function Tape.speed_waits()
-  return Tape.waiting or Tape.recording and (Tape.speed() < 0) ~= ((sent.speed or 1) < 0)
+  return Tape.waiting or Tape.mixing or Tape.recording and (Tape.speed() < 0) ~= ((sent.speed or 1) < 0)
 end
 
 local function send_speed()
@@ -501,7 +502,14 @@ function Tape.stop()
   engine.tape_stop()
 end
 
-function Tape.toggle() if Tape.playing then Tape.stop() else Tape.play() end end
+function Tape.toggle()
+  if Tape.mixing then
+    engine.tape_mix("", 0, 0)
+    Tape.note = "mix not saved"
+    return
+  end
+  if Tape.playing then Tape.stop() else Tape.play() end
+end
 
 -- the grid a take on a running tape begins and ends on, or nil
 local function punch_grid()
@@ -519,6 +527,11 @@ function Tape.record(on)
     return
   end
   if not ready_to_start() then return end
+  if Tape.mixing then
+    Tape.note = "saving the mix"
+    show()
+    return
+  end
   local target = Tape.target()
   -- a stereo take is heard as it was recorded
   if #target == 2 then
@@ -540,7 +553,7 @@ end
 --- Go to a position. While the tape plays SC is asked once the encoder has
 -- rested a moment, and a running take is left alone: a jump would end it.
 function Tape.locate(seconds)
-  if not Tape.name or Tape.recording then return end
+  if not Tape.name or Tape.recording or Tape.mixing then return end
   -- a tape that stands waiting would start from the old place
   if Tape.waiting and not Tape.playing then Tape.record(false) end
   take_from = nil
@@ -556,7 +569,7 @@ end
 
 --- Go to the end of the last take on the tape, and stop there.
 function Tape.to_end()
-  if not Tape.name or Tape.recording then return end
+  if not Tape.name or Tape.recording or Tape.mixing then return end
   local last = 0
   for i = 1, TRACKS do
     for _, s in ipairs(Tape.spans[i]) do last = math.max(last, s[2]) end
@@ -572,7 +585,7 @@ function Tape.to_end()
 end
 
 function Tape.undo()
-  if Tape.recording or Tape.busy or not Tape.can_undo then
+  if Tape.recording or Tape.busy or Tape.mixing or not Tape.can_undo then
     Tape.note = "nothing to undo"
     return
   end
@@ -585,8 +598,8 @@ end
 --- Blank the tracks that are set to be recorded. Undo brings them back.
 function Tape.erase()
   if not loaded() then return end
-  if Tape.recording or Tape.busy then
-    Tape.note = "still recording"
+  if Tape.recording or Tape.busy or Tape.mixing then
+    Tape.note = Tape.mixing and "saving the mix" or "still recording"
     return
   end
   local target = Tape.target()
@@ -623,8 +636,8 @@ end
 
 local function can_edit()
   if not loaded() then return false end
-  if Tape.recording or Tape.busy then
-    Tape.note = Tape.busy and "still saving" or "still recording"
+  if Tape.recording or Tape.busy or Tape.mixing then
+    Tape.note = Tape.mixing and "saving the mix" or Tape.busy and "still saving" or "still recording"
     return false
   end
   return true
@@ -821,8 +834,8 @@ end
 -- tape plays it goes on at the same place within the loop.
 function Tape.shift_loop(n)
   if not Tape.name then return end
-  if Tape.recording or Tape.waiting then
-    Tape.note = "still recording"
+  if Tape.recording or Tape.waiting or Tape.mixing then
+    Tape.note = Tape.mixing and "saving the mix" or "still recording"
     return
   end
   local from, to = params:get("fxh_tape_loop_start"), params:get("fxh_tape_loop_end")
@@ -859,6 +872,33 @@ function Tape.loop_here(point)
     if params:get("fxh_tape_loop_start") > at - 0.1 then params:set("fxh_tape_loop_start", 0) end
     params:set("fxh_tape_loop_end", at)
   end
+end
+
+--- Play the tape and save what is heard to dust/audio/fx/mixes: the loop if it
+-- is on, otherwise from the first take that is heard to the end of the last.
+function Tape.save_mix_file()
+  if not can_edit() then return end
+  if Tape.waiting then Tape.record(false) end
+  local from, to
+  if params:get("fxh_tape_loop") == 2 then
+    from, to = Tape.selection()
+  else
+    for i = 1, TRACKS do
+      if not Tape.muted[i] and params:get("fxh_tape_return_" .. i) > 1 then
+        for _, s in ipairs(Tape.spans[i]) do from, to = math.min(from or s[1], s[1]), math.max(to or 0, s[2]) end
+      end
+    end
+  end
+  if not from then
+    Tape.note = "nothing to hear on the tape"
+    return
+  end
+  local dir = _path.audio .. "fx/mixes/"
+  _norns.execute('mkdir -p "' .. dir .. '"')
+  local n = 1
+  while util.file_exists(dir .. Tape.name .. " " .. n .. ".wav") do n = n + 1 end
+  Tape.mixing = true
+  engine.tape_mix(dir .. Tape.name .. " " .. n .. ".wav", from, to)
 end
 
 -- what SC reports: /fx/tape/<event>
@@ -920,6 +960,14 @@ local events = {
     show()
   end,
   busy = function(a) Tape.busy = a[1] == 1 end,
+  mixing = function(a)
+    Tape.mixing = a[1] == 1
+    if not Tape.mixing and Tape.ready then -- what was held back
+      send_loop()
+      send_speed()
+    end
+  end,
+  mixed = function(a) Tape.note = "saved " .. (tostring(a[1]):match("([^/]+)$") or "mix") end,
   undo = function(a)
     Tape.can_undo = a[1] == 1
     if Tape.can_undo then Tape.save_mix() end
@@ -1150,7 +1198,7 @@ function Tape.reset()
   for name in pairs(events) do Meter.handle("/fx/tape/" .. name, nil) end
   Tape.name, Tape.length, Tape.at, Tape.note = nil, 0, 0, nil
   Tape.ready, Tape.playing, Tape.recording = false, false, false
-  Tape.busy, Tape.can_undo, Tape.choosing, Tape.waiting = false, false, false, false
+  Tape.busy, Tape.can_undo, Tape.choosing, Tape.waiting, Tape.mixing = false, false, false, false, false
   Tape.counting, Tape.punching, Tape.closing, on_time = false, false, false, false
   Tape.level, Tape.input = { 0, 0, 0, 0 }, { 0, 0, 0 }
   Tape.redraw = function() end

@@ -342,6 +342,9 @@ long that piece is. The tape runs on underneath, so it comes back in time.
   and are held in memory: about 45, 130 and 270 MB. One that does not fit is
   refused.
 - Takes are saved when they end, to `dust/audio/fx/tapes/<name>/` as WAV files.
+- `save mix as file` in the menu plays the tape and saves what you hear, effects
+  included, as a stereo WAV in `dust/audio/fx/mixes`. With the loop on it saves
+  the loop, at its exact length.
 - The settings are also in PARAMETERS > EDIT > tape. Most can be mapped to MIDI;
   `docs/TAPE_CONTROLS.md` lists which, and compares the controls with the OP-1's.
 

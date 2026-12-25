@@ -49,6 +49,10 @@ Engine_FxPlayer : CroneEngine {
 		});
 		this.tapeCommand(\tape_drop, "iifi", { |msg| tape.drop(msg[1..2].collect(_.asInteger), msg[3], msg[4] > 0) });
 		this.tapeCommand(\tape_slide, "iifff", { |msg| tape.slide(msg[1..2].collect(_.asInteger), msg[3], msg[4], msg[5]) });
+		// no path calls it off
+		this.tapeCommand(\tape_mix, "sff", { |msg|
+			if(msg[1].asString.isEmpty) { tape.cancelMix; tape.stop } { tape.mixdown(msg[1].asString, msg[2], msg[3]) };
+		});
 		this.tapeCommand(\tape_chop, "if", { |msg| tape.setChop(msg[1], msg[2]) });
 		this.tapeCommand(\tape_break, "i", { |msg| tape.break = msg[1] });
 		this.tapeCommand(\tape_tone, "sf", { |msg| tape.setTone(msg[1].asSymbol, msg[2]) });

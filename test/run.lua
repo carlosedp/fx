@@ -1248,8 +1248,8 @@ local function menu(row)
   if Tape.name then enc(3, -1) for _ = 1, 6 do enc(3, -1) end end
   tap(3)
   local opened = TapeView.deck.in_menu()
-  local order = { "load", "new", "length", "machine", "wear", "calibrate", "grid", "mode", "speed", "reverse", "starts", "level", "loop in", "loop out", "track", "copy", "liftall", "merge", "erase", "rename", "delete" }
-  for _ = 1, 21 do enc(2, -1) end
+  local order = { "load", "new", "length", "machine", "wear", "calibrate", "grid", "mode", "speed", "reverse", "starts", "level", "loop in", "loop out", "track", "copy", "liftall", "merge", "erase", "savemix", "rename", "delete" }
+  for _ = 1, 22 do enc(2, -1) end
   for _, name in ipairs(order) do
     if name == row then break end
     enc(2, 1)
@@ -1552,6 +1552,44 @@ Tape.drop(true) done()
 check("merge drop puts it on the chosen track", engine_calls[1][1] == "tape_drop" and engine_calls[1][2] == 4 and engine_calls[1][5] == 1
   and spans(4) == "30-31 50-56" and spans(1) == "40-44")
 params:set("fxh_tape_target", 1)
+
+-- the mix as a file
+Tape.spans = { { { 5, 9 } }, { { 12, 16 } }, { { 1, 2 } }, { { 3, 20 } } }
+params:set("fxh_tape_mute_3", 1) params:set("fxh_tape_return_4", 1)
+engine_calls = {}
+Tape.save_mix_file()
+local mix_path = _path.audio .. "fx/mixes/" .. Tape.name .. " 1.wav"
+check("a mix goes from the first take that is heard to the end of the last", engine_called("tape_mix", mix_path)
+  and near(engine_calls[1][3], 5) and near(engine_calls[1][4], 16) and Tape.mixing)
+from_sc("mixing", 1) from_sc("playing", 1)
+engine_calls = {}
+Tape.record(true) Tape.locate(3) Tape.lift() Tape.undo() params:set("fxh_tape_speed", 50) params:set("fxh_tape_loop", 2)
+check("nothing gets in its way", #engine_calls == 0 and Tape.note ~= nil and pcall(redraw))
+from_sc("playing", 0) from_sc("mixed", mix_path) from_sc("mixing", 0)
+check("it says what it is called, and catches up", Tape.note == "saved " .. Tape.name .. " 1.wav" and engine_called("tape_speed", 0.5) and engine_called("tape_loop"))
+params:set("fxh_tape_speed", 100)
+os.execute('touch "' .. mix_path .. '"')
+engine_calls = {}
+Tape.save_mix_file()
+check("the next one has a name of its own, and with the loop on it is the loop", engine_called("tape_mix", (mix_path:gsub("1%.wav", "2.wav")))
+  and near(engine_calls[1][3], params:get("fxh_tape_loop_start")) and near(engine_calls[1][4], params:get("fxh_tape_loop_end")))
+from_sc("mixing", 1) from_sc("playing", 1)
+now_s = now_s + 5
+enc(3, -1)
+engine_calls = {}
+tap(2)
+check("K2 calls it off", engine_called("tape_mix", ""))
+from_sc("playing", 0) from_sc("mixing", 0)
+now_s = now_s + 5
+for _ = 1, 8 do enc(3, 1) end
+Tape.spans = {}
+for i = 1, 4 do Tape.spans[i] = {} end
+params:set("fxh_tape_loop", 1)
+Tape.save_mix_file()
+check("a blank tape has no mix", not Tape.mixing and Tape.note:find("nothing") ~= nil)
+params:set("fxh_tape_mute_3", 0) params:set("fxh_tape_return_4", 3)
+Tape.spans = { {}, {}, {}, { { 50, 56 } } }
+Tape.note = nil
 
 -- K2 held
 now_s = now_s + 5

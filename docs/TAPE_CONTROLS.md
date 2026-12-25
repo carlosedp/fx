@@ -62,6 +62,7 @@ closes the menu. The grid is in there too, and so are the edits for all tracks a
 | press loop in or loop out to set it at the head                | `loop starts here`, `loop ends here` | set that loop point where the tape is                                                 |
 | press shift + lift to lift all tracks                          | `lift all tracks`                    | lift the same piece from all four tracks; K3 in edit puts it back on all four         |
 | press shift + drop to merge them onto one                      | `merge drop on ...`                  | mix what was lifted onto the chosen track or pair, with the levels and pans on TRACKS |
+| record the tape to an album                                    | `save mix as file`                   | play the tape and save what you hear as a stereo WAV; with the loop on, only the loop |
 
 ## TRACKS page
 

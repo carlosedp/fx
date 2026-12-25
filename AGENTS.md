@@ -125,7 +125,8 @@ Smaller open items:
   from a false first position. The audio is right; only `spans` is not.
 - The user wants the tape's workflow as near to the OP-1's as it can be.
   `docs/TAPE_CONTROLS.md` sets the two side by side; keep it in step with the keys.
-  Slide, split, join, lift all, merge drop, moving the loop, chop, break and speed
+  Slide, split, join, lift all, merge drop, moving the loop, chop, break, saving the
+  mix as a file and speed
   changes during a take were added on 2026-12-25 (branch `op1-workflow`). They pass
   the tests here, but have not run on a device: the norns was offline.
   Check there: CPU with the longer play synth, xruns at a speed change in a take,

@@ -542,6 +542,12 @@ norns, so the mod could offer it later.
   only by playing them, which takes as long as they are.
 - **The loop moved by its own length** starts a play synth at the old one's place.
   Its Phasor wraps that into the new loop: the same place within it, to the sample.
+- **Saving the mix** (`mixdown`) is done in real time, as the effects are in it. The
+  synth that writes sits after the direct tracks and ahead of the click. A loop is
+  recorded for two rounds and the second one cut out of the file by the samples at
+  which the position jumped back: DiskOut itself starts and stops on blocks. A
+  jump, a change of speed or a stop would spoil the file, so Lua holds the first
+  two back and a stop calls it off. The file is 32 bit float, which cannot clip.
 - **Chop and break act on what is read, not on the position**, which runs on. So
   the click, a take and the grid do not notice, and the tape is in time
   afterwards. Chop lets go at the end of a piece, where the jump is in a dip.
