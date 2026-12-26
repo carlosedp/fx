@@ -29,6 +29,7 @@
 -- K1 + E2, E3 loop points
 -- K1 + K2 loop, K1 + K3 undo
 -- E3 past 3+4 is edit:
+-- E3 right next track
 -- K2 lift, K3 drop
 -- K1 + K2 split / join
 -- K1 + E2 slide a take

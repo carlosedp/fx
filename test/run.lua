@@ -1248,8 +1248,8 @@ local function menu(row)
   if Tape.name then enc(3, -1) for _ = 1, 6 do enc(3, -1) end end
   tap(3)
   local opened = TapeView.deck.in_menu()
-  local order = { "load", "new", "length", "machine", "wear", "calibrate", "grid", "mode", "speed", "reverse", "starts", "level", "loop in", "loop out", "track", "copy", "liftall", "merge", "erase", "savemix", "rename", "delete" }
-  for _ = 1, 22 do enc(2, -1) end
+  local order = { "load", "new", "length", "machine", "wear", "calibrate", "grid", "mode", "speed", "reverse", "starts", "level", "hear", "loop in", "loop out", "track", "copy", "liftall", "merge", "erase", "savemix", "rename", "delete" }
+  for _ = 1, 23 do enc(2, -1) end
   for _, name in ipairs(order) do
     if name == row then break end
     enc(2, 1)
@@ -1552,6 +1552,38 @@ Tape.drop(true) done()
 check("merge drop puts it on the chosen track", engine_calls[1][1] == "tape_drop" and engine_calls[1][2] == 4 and engine_calls[1][5] == 1
   and spans(4) == "30-31 50-56" and spans(1) == "40-44")
 params:set("fxh_tape_target", 1)
+
+-- E3 in editing goes round the tracks
+now_s = now_s + 5
+params:set("fxh_tape_target", 1)
+enc(3, 1)
+check("E3 to the right in editing takes the next track", params:get("fxh_tape_target") == 2 and pcall(redraw))
+for _ = 1, 5 do enc(3, 1) end
+check("and after the last pair the first again", params:get("fxh_tape_target") == 1)
+enc(3, 1) enc(3, 1)
+now_s = now_s + 5
+enc(3, -1)
+check("to the left it leaves, with that track", params:get("fxh_tape_target") == 3)
+for _ = 1, 9 do enc(3, 1) now_s = now_s + 0.05 end
+engine_calls = {}
+Tape.spans[3], Tape.at = { { 5, 9 } }, 6
+tap(2)
+check("a quick turn into editing keeps the track it came from", params:get("fxh_tape_target") == 3 and engine_called("tape_lift", 3))
+from_sc("busy", 0)
+now_s = now_s + 5
+for _ = 1, 4 do enc(3, 1) end
+check("back on the first", params:get("fxh_tape_target") == 1)
+
+-- moved by hand, the tape is heard
+engine_calls = {}
+Tape.at = 6
+enc(2, 1)
+check("E2 on a stopped tape is heard", engine_called("tape_scrub", 6) and near(engine_calls[1][3], 6.25))
+from_sc("playing", 1) engine_calls = {} enc(2, 1)
+check("not while it plays", not engine_called("tape_scrub"))
+from_sc("playing", 0) params:set("fxh_tape_scrub", 1) enc(2, 1)
+check("nor when that is off", not engine_called("tape_scrub") and near(Tape.at, 6.75))
+params:set("fxh_tape_scrub", 2)
 
 -- the mix as a file
 Tape.spans = { { { 5, 9 } }, { { 12, 16 } }, { { 1, 2 } }, { { 3, 20 } } }

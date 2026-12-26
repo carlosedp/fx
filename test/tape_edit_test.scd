@@ -118,6 +118,27 @@ fork { try {
 	check.("backwards too (%)".format(x), x.occurrencesOf(9) >= 4 and: { x.last <= 4 } and: { x.includes(7).not });
 	tape.speed = 1;
 
+	// moved by hand
+	fill.(1, { |i| sin(2pi * i * 1000 / 48000) * 0.3 });
+	[[0.5, 0.75], [0.75, 0.5], [0.2, 1.9]].do { |p|
+		d = capture.(2, { 0.1.wait; tape.scrub(p[0], p[1]) });
+		x = ups.(d.select { |v| v.abs > 1e-5 });
+		check.("moved from % to % s it is heard, all the way (% ups, peak %) and then silent".format(p[0], p[1], x, peak.(d).round(0.01)),
+			(x - ((p[1] - p[0]).abs * 1000)).abs < 15 and: { peak.(d) > 0.05 } and: { peak.(d, 88000) < 0.0001 });
+	};
+	d = capture.(1.2, { 0.1.wait; 6.do { |i| tape.scrub(i * 0.05 + 0.5, i + 1 * 0.05 + 0.5); 0.1.wait } });
+	x = (2..5).collect { |i| ups.(d.copyRange(i * 4800, i * 4800 + 4799)) };
+	check.("clicks of an encoder make one movement at their speed (% ups, step %)".format(x, maxStep.(d).round(0.001)),
+		x.every { |n| n.inclusivelyBetween(30, 65) } and: { maxStep.(d) < 0.06 });
+	tape.scrub(0.5, 1.5);
+	0.05.wait;
+	tape.play(0);
+	x = tape.playing;
+	tape.scrub(0.5, 1);
+	0.1.wait;
+	check.("playing ends it", x and: { tape.playing } and: { tape.position < 9600 });
+	tape.stop;
+
 	// break
 	d = capture.(0.8, { tape.play(0); 0.2.wait; tape.break = 1; 0.3.wait; tape.break = 0 });
 	tape.stop;
@@ -154,6 +175,21 @@ fork { try {
 		and: { peak.(a[1], 0, 23000) < 0.13 });
 	check.("and the tail of the effects, to its end", (peak.(a[0], 26000, 36000) - 0.25).abs < 0.001 and: { a[0].size > 50000 } and: { peak.(a[0], 40000, a[0].size - 1) < 0.001 });
 	check.("with nothing left over", (dir +/+ "*.part").pathMatch.isEmpty);
+
+	// longer than the tail may be: that limit counts from the end of the tape
+	tape.mixTail = 1;
+	(1..4).do { |t| fill.(t, { 0.3 }) };
+	tape.setTrack(1, \return, 2);
+	tape.mixdown(dir +/+ "long.wav", 0, 1.8);
+	2.9.wait;
+	settle.();
+	a = x.("long.wav");
+	y = (4800..85000).collect { |i| a[0][i] };
+	check.("a mix longer than the longest tail is whole (% s, % to %)".format((a[0].size / 48000).round(0.01), y.minItem.round(0.001), y.maxItem.round(0.001)),
+		a[0].size > 86400 and: { (y.maxItem - y.minItem) < 0.001 });
+	tape.mixTail = 10;
+	tape.setTrack(1, \return, 1);
+	(1..4).do { |t| fill.(t, { 0 }) };
 
 	// a loop: exactly as long, and with the echo of its end in its beginning
 	fill.(1, { |i| i / 192000 }); fill.(2, { 0 });
@@ -221,6 +257,26 @@ fork { try {
 		check.("in one piece (step %)".format(maxStep.(a).round(0.001)), maxStep.(a) < 0.07);
 	};
 	tape.punchOut;
+
+	// past normal speed and back, in one take: a slow tone shows any seam
+	[0, 1].do { |add|
+		fill.(2, { 0 });
+		tape.add = add;
+		src = Synth(\editSrc, [\freq, 200], FxRack.group, \addBefore);
+		0.1.wait;
+		tape.play(0);
+		tape.record;
+		0.15.wait;
+		[0.6, 1.5, 0.7, 1].do { |v| tape.speed = v; 0.25.wait };
+		tape.punchOut;
+		tape.stop;
+		tape.speed = 1;
+		settle.();
+		src.set(\gate, 0);
+		a = track.(2);
+		// 200 Hz at 0.6 times the speed: 0.0088 a sample
+		check.("add %: the speed goes through normal without a click (step %)".format(add, maxStep.(a).round(0.0001)), peak.(a) > 0.19 and: { maxStep.(a) < 0.011 });
+	};
 
 	// and a take that is to end on a line still does
 	src = Synth(\editSrc, [], FxRack.group, \addBefore);

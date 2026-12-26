@@ -530,6 +530,9 @@ norns, so the mod could offer it later.
   `...Vari` ones can change it. The record synths' fades add up to one, and a take
   that is to end at a line hands that over too. The direction stays: Lua
   draws a take in one direction, so a turn is held back until the take has ended.
+  The filters of a slow tape move what is written by one place, so they are in or
+  out for the whole life of a record synth: a take whose speed changes goes on in
+  one that has them, at any speed.
 - **A control that is compared with a position must change in one step**
   (`steady`). In audio-rate maths a control is spread over a block when it
   changes, so a new grid size sweeps over the tape and crosses the position on
@@ -548,6 +551,12 @@ norns, so the mod could offer it later.
   which the position jumped back: DiskOut itself starts and stops on blocks. A
   jump, a change of speed or a stop would spoil the file, so Lua holds the first
   two back and a stop calls it off. The file is 32 bit float, which cannot clip.
+- **The tape is heard when moved by hand** (`scrub`), by a synth of its own that
+  hurries after the place E2 asks for: its speed is the distance left over 0.15 s,
+  so single clicks run into one movement. It frees itself once it rests. Only a
+  stopped tape does this; a playing one jumps, as before.
+- **In editing E3 goes round the tracks to the right**, after a rest of 0.4 s, so
+  that a quick turn through the tracks does not run on.
 - **Chop and break act on what is read, not on the position**, which runs on. So
   the click, a take and the grid do not notice, and the tape is in time
   afterwards. Chop lets go at the end of a piece, where the jump is in a dip.

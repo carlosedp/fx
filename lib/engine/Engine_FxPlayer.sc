@@ -31,6 +31,7 @@ Engine_FxPlayer : CroneEngine {
 		this.tapeCommand(\tape_open, "sf", { |msg| tape.open(msg[1].asString, msg[2]) });
 		this.tapeCommand(\tape_close, "", { tape.close });
 		this.tapeCommand(\tape_play, "f", { |msg| tape.play(msg[1]) });
+		this.tapeCommand(\tape_scrub, "ff", { |msg| tape.scrub(msg[1], msg[2]) });
 		this.tapeCommand(\tape_stop, "", { tape.stop });
 		this.tapeCommand(\tape_rec, "iffff", { |msg|
 			if(msg[1] > 0) { tape.record(msg[2], if(msg[3] > 0) { msg[3] }, msg[4], msg[5]) } {

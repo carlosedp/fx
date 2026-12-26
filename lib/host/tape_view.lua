@@ -8,7 +8,8 @@
 --   K2        play / stop, held: from the start
 --   K3        record on / off, or wait for a signal; one step
 --             before track 1, on the tape, its menu
---   E3 one step past 3+4 is for editing: K2 lifts, K3 drops
+--   E3 one step past 3+4 is for editing: K2 lifts, K3 drops, E3 further to
+--             the right goes round the tracks.
 --             There K1 + K2 splits or joins, K1 + E2 slides a take and
 --             K1 + E3 moves the loop along by its length
 --   K1 + E1   speed, through slow into backwards
@@ -86,6 +87,7 @@ local function menu_rows()
       { "reverse", id = "fxh_tape_reverse" },
       { "take starts", id = "fxh_tape_start" },
       { "signal level", id = "fxh_tape_threshold" },
+      { "hear E2", id = "fxh_tape_scrub" },
       { "loop starts here", function() Tape.loop_here("start") end },
       { "loop ends here", function() Tape.loop_here("end") end },
       { "track", id = "fxh_tape_target" },
@@ -204,6 +206,10 @@ end
 -- The tape sits before the first track and editing after the last pair. On
 -- the way there E3 passes other tracks: the one it started from stays chosen.
 local chosen, turned = 1, 0
+-- In editing, E3 to the right goes round the tracks. A quick turn that arrives
+-- there would run on through them, so it has to rest first.
+local ARRIVE = 0.4
+local arrived = false
 
 local function turn_target(d)
   local id, now = "fxh_tape_target", util.time()
@@ -211,13 +217,17 @@ local function turn_target(d)
   if on == "tracks" then
     if now - turned > 1 then chosen = v end
     if v + d < 1 or v + d > count then
-      on = d < 0 and "tape" or "edit"
+      on, arrived = d < 0 and "tape" or "edit", false
       params:set(id, chosen)
     else
       params:set(id, v + d)
     end
   elseif (d > 0) == (on == "tape") then
     on = "tracks"
+  elseif on == "edit" and (arrived or now - turned > ARRIVE) then
+    arrived = true
+    chosen = v % count + 1
+    params:set(id, chosen)
   end
   turned = now
 end
@@ -248,7 +258,7 @@ function Deck.enc(n, d)
   elseif n == 2 and alt() then
     Tape.move_loop("start", d)
   elseif n == 2 then
-    Tape.locate(Tape.step(Tape.at, d, 0.25, 1))
+    Tape.scrub(Tape.step(Tape.at, d, 0.25, 1))
   elseif n == 3 and alt() and on == "edit" then
     Tape.shift_loop(d > 0 and 1 or -1)
   elseif n == 3 and alt() then
