@@ -12,7 +12,8 @@ local Player = require 'fx/lib/host/player'
 local Machines = require 'fx/lib/host/machines'
 
 local TRACKS = 4
-local LENGTHS = { 60, 180, 349 } -- seconds; SC counts samples up to 5:49
+local LENGTHS = { 30, 60, 120, 180, 240, 300, 349 } -- seconds; SC counts samples up to 5:49
+local LENGTH_NAMES = { "30 s", "1 min", "2 min", "3 min", "4 min", "5 min", "5:49" }
 local TARGETS = { { 1 }, { 2 }, { 3 }, { 4 }, { 1, 2 }, { 3, 4 } }
 local TARGET_NAMES = { "1", "2", "3", "4", "1+2", "3+4" }
 local ALL = { 1, 2, 3, 4 }
@@ -1027,7 +1028,7 @@ function Tape.ask_new()
   local n = 1
   while util.file_exists(dir_of("tape " .. n)) do n = n + 1 end
   require('textentry').enter(function(name)
-    if name then Tape.create(name, LENGTHS[params:get("fxh_tape_length")]) end
+    if name then Tape.create(name, LENGTHS[params:get("fxh_tape_new_length")]) end
     Tape.redraw()
   end, "tape " .. n, "new tape")
 end
@@ -1168,7 +1169,7 @@ function Tape.add_params()
   params:add_group("fxh_tape", "tape", 26 + #Machines.calibration + TRACKS * 4)
   trigger("fxh_tape_choose", "load tape...", Tape.choose)
   trigger("fxh_tape_new", "new tape...", Tape.ask_new)
-  params:add_option("fxh_tape_length", "new tape length", { "1 min", "3 min", "5:49" }, 2)
+  params:add_option("fxh_tape_new_length", "new tape length", LENGTH_NAMES, 4)
   trigger("fxh_tape_rename", "rename tape...", Tape.ask_rename)
   trigger("fxh_tape_delete", "delete tape...", Tape.ask_delete)
   params:add_option("fxh_tape_target", "record to", TARGET_NAMES, 1)

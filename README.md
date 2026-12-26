@@ -349,9 +349,9 @@ long that piece is. The tape runs on underneath, so it comes back in time.
   A stopped tape waits for a loud enough signal. A playing tape keeps moving
   and starts recording when the signal appears. The marks beside the VU show
   the threshold.
-- Tapes are 1, 3 or 5:49 minutes long (`new tape length` in the params menu)
-  and are held in memory: about 45, 130 and 270 MB. One that does not fit is
-  refused.
+- Tapes are 30 seconds, 1 to 5 minutes or 5:49 long (`new tape length` in the
+  tape menu) and are held in memory, about 45 MB per minute. One that does not
+  fit is refused.
 - Takes are saved when they end, to `dust/audio/fx/tapes/<name>/` as WAV files.
 - `save mix as file` in the menu plays the tape and saves what you hear, effects
   included, as a stereo WAV in `dust/audio/fx/mixes`. With the loop on it saves

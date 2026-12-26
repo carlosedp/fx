@@ -326,8 +326,12 @@ E2 moves between the rows, K3 chooses a row, E3 changes its value and K2 closes 
 menu.
 
 This is where you load, make, rename and delete tapes, and choose how the tape sounds
-and records. Tapes are 1, 3 or 5:49 minutes long. Each take is saved when it ends, in
-`dust/audio/fx/tapes`.
+and records. Each take is saved when it ends, in `dust/audio/fx/tapes`.
+
+`new tape length` sets how long the next new tape will be: 30 seconds, 1, 2, 3, 4 or 5
+minutes, or 5:49, which is the longest a tape can be. The length can't be changed later.
+The whole tape is held in memory, about 45 MB for each minute, so norns refuses a tape
+that would leave it too little.
 
 #### Editing
 
