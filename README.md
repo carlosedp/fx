@@ -13,7 +13,7 @@ for the signal routing and implementation. For the tape workflow, see [docs/TAPE
 Install the script using maiden with:
 
 ```text
-;install .....
+;install https://github.com/carlosedp/fx
 ```
 
 ## Signal flow
