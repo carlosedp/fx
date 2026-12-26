@@ -1,0 +1,506 @@
+-- The fx host script's pages for its tape (tape.lua).
+--
+-- TAPE, the deck: reels, tape and heads, what K2 and K3 do, the level a take would get, and a
+-- lane per track with its recorded parts, the loop and the head.
+--
+--   E2        move along the tape          K1 + E2   loop start
+--   E3        track to record, or the tape K1 + E3   loop end
+--   K2        play / stop, held: from the start
+--   K3        record on / off; on the tape, its menu
+--   K1 + K2   loop on / off
+--   K1 + K3   undo the last take, and redo it
+--
+-- TRACKS, the tape's mixer, with the gestures of MIX:
+--
+--   E2 track, E3 level, K1 + E3 pan, K2 where it plays, K3 mute
+
+local Meter = require 'fx/lib/meter'
+local Player = require 'fx/lib/host/player'
+local Tape = require 'fx/lib/host/tape'
+
+local TRACKS = 4
+local HOLD = 0.5 -- seconds K2 is held to go back to the start
+
+local held = false -- K1
+-- true from the moment K1 goes down, see Player
+local function alt() return held or (_menu ~= nil and _menu.alt == true) end
+
+local function clock_text(s)
+  -- in tenths, so that 59.96 does not read 0:60.0
+  local t = math.floor(math.max(0, s) * 10 + 0.001)
+  return string.format("%d:%02d.%d", t // 600, t // 10 % 60, t % 10)
+end
+
+----------------------------------------------------------------------------
+-- the tape menu: over the deck, opened with K3 on the tape
+
+local menu = nil -- the selected row while it is open
+local on_tape = false -- E3 is on the tape rather than on a track
+
+local function menu_rows()
+  local rows = {
+    { "load tape...", Tape.choose },
+    { "new tape...", Tape.ask_new },
+    { "new tape length", id = "fxh_tape_length" },
+  }
+  if Tape.name then
+    for _, row in ipairs({
+      { "record mode", id = "fxh_tape_mode" },
+      { "loop starts here", function() Tape.loop_here("start") end },
+      { "loop ends here", function() Tape.loop_here("end") end },
+      { "erase track " .. params:string("fxh_tape_target"), Tape.erase },
+      { "rename tape...", Tape.ask_rename },
+      { "delete tape...", Tape.ask_delete },
+    }) do table.insert(rows, row) end
+  end
+  return rows
+end
+
+local function open_menu()
+  menu = (not Tape.name and #Tape.list() == 0) and 2 or 1
+end
+
+local function menu_key(n)
+  local row = menu_rows()[menu]
+  -- closed, the cursor is back on a track: K3 records again
+  if n == 2 then
+    menu, on_tape = nil, false
+  elseif n == 3 and row.id then
+    local p = params:lookup_param(row.id)
+    params:set(row.id, params:get(row.id) % p.count + 1)
+  elseif n == 3 then
+    menu, on_tape = nil, false
+    row[2]()
+  end
+end
+
+local function menu_enc(n, d)
+  local rows = menu_rows()
+  if n == 2 then
+    menu = util.clamp(menu + (d > 0 and 1 or -1), 1, #rows)
+  elseif n == 3 and rows[menu].id then
+    params:delta(rows[menu].id, d)
+  end
+end
+
+local function draw_menu()
+  local rows, shown = menu_rows(), 6
+  menu = math.min(menu, #rows)
+  local first = util.clamp(menu - 3, 0, math.max(0, #rows - shown))
+  for i = 1, math.min(shown, #rows) do
+    local row, y = rows[first + i], 10 + i * 8
+    screen.level(first + i == menu and 15 or 4)
+    screen.move(0, y)
+    screen.text(row[1])
+    if row.id then
+      screen.move(127, y)
+      screen.text_right(params:string(row.id))
+    end
+  end
+end
+
+----------------------------------------------------------------------------
+-- the deck
+
+local Deck = {}
+
+local down = nil      -- K2, while it is held
+
+--- For tests: is the tape menu open?
+function Deck.in_menu() return menu ~= nil end
+
+-- slow turns are fine, fast ones cover ground
+local function step(d, fine, coarse)
+  return d * (math.abs(d) > 1 and coarse or fine)
+end
+
+function Deck.key(n, z)
+  if n == 1 then held = z == 1 return end
+  if n == 2 and z == 0 then down = nil end
+  if z ~= 1 then return end
+  if menu then menu_key(n) return end
+  Tape.note = nil
+  if not Tape.name then
+    open_menu()
+  elseif n == 2 and alt() then
+    params:set("fxh_tape_loop", params:get("fxh_tape_loop") % 2 + 1)
+  elseif n == 2 then
+    Tape.toggle()
+    local press = {}
+    down = press
+    clock.run(function()
+      clock.sleep(HOLD)
+      if down == press then Tape.locate(0) end
+    end)
+  elseif n == 3 and alt() then
+    Tape.undo()
+  elseif n == 3 and on_tape then
+    open_menu()
+  elseif n == 3 then
+    Tape.record(not Tape.recording)
+  end
+end
+
+function Deck.enc(n, d)
+  if menu then menu_enc(n, d) return end
+  Tape.note = nil
+  if n == 2 and alt() then
+    Tape.move_loop("start", step(d, 0.1, 0.5))
+  elseif n == 2 then
+    Tape.locate(Tape.at + step(d, 0.25, 1))
+  elseif n == 3 and alt() then
+    Tape.move_loop("end", step(d, 0.1, 0.5))
+  elseif n == 3 then
+    -- the tape sits before the first track
+    if on_tape then
+      on_tape = d < 0
+    elseif d < 0 and params:get("fxh_tape_target") == 1 then
+      on_tape = true
+    else
+      params:delta("fxh_tape_target", d > 0 and 1 or -1)
+    end
+  end
+end
+
+local REEL, HUB = 12, 4
+local REEL_Y, LEFT, RIGHT = 23, 46, 82
+local PATH_Y = 42 -- where the tape runs past the heads, under the rollers
+local LANE_X, LANE_Y = 7, 48 -- the first lane; one every 4 pixels
+local LANE_W = 128 - LANE_X
+
+-- The radius of the tape on a reel that holds this much of it, 0..1. Never
+-- down to the hub: the tape would drop straight from an empty reel, and the
+-- two sides look unlike each other.
+local function pack(fill)
+  local empty, full = 7, REEL - 1
+  return math.sqrt(empty * empty + (full * full - empty * empty) * fill)
+end
+
+local function draw_reel(x, y, fill, angle)
+  screen.level(3)
+  screen.circle(x, y, pack(fill))
+  screen.fill()
+  -- light spokes over the tape: detail inside the hub is lost at this size
+  screen.level(5)
+  for i = 0, 2 do
+    local a = angle + i * 2 * math.pi / 3
+    screen.move(x, y)
+    screen.line(x + math.cos(a) * REEL, y + math.sin(a) * REEL)
+    screen.stroke()
+  end
+  screen.circle(x, y, REEL)
+  screen.stroke()
+  screen.level(8)
+  screen.circle(x, y, HUB)
+  screen.fill()
+end
+
+-- One side of the tape's way: it leaves the outer edge of what is wound on
+-- the reel, at a tangent, so it moves in as the reel empties, and slants in to
+-- a roller under the reel's middle.
+-- Set pixel by pixel, for the left side and mirrored for the right one: lines
+-- are rounded differently on the two sides.
+local function draw_side(radius, mirrored)
+  local function dot(x, y, w, h)
+    screen.rect(mirrored and 128 - x - w or x, y, w, h)
+  end
+  local rx, ry = LEFT - 2, PATH_Y - 2 -- the roller's outer edge
+  local dx, dy = rx - LEFT, ry - REEL_Y
+  local a = math.atan(dy, dx) + math.acos(radius / math.sqrt(dx * dx + dy * dy))
+  local x, y = LEFT + math.cos(a) * radius, REEL_Y + math.sin(a) * radius
+  screen.level(12)
+  for row = math.floor(y), ry do
+    local t = util.clamp((row + 0.5 - y) / (ry + 0.5 - y), 0, 1)
+    dot(math.floor(x + (rx - x) * t), row, 1, 1)
+  end
+  screen.fill()
+  screen.level(7)
+  dot(LEFT - 1, PATH_Y - 4, 2, 4)
+  dot(LEFT - 2, PATH_Y - 3, 4, 2)
+  screen.fill()
+end
+
+-- The tape from reel to reel and the heads it passes: erase, record, play. A
+-- head is lit while it works.
+local function draw_path(played)
+  draw_side(pack(1 - played), false)
+  draw_side(pack(played), true)
+  screen.level(12)
+  screen.rect(LEFT - 1, PATH_Y, RIGHT - LEFT + 2, 1)
+  screen.fill()
+  -- marks on the tape, so that it is seen to move
+  screen.level(2)
+  for x = LEFT + math.floor(Tape.at * 20) % 6, RIGHT - 1, 6 do
+    screen.rect(x, PATH_Y, 1, 1)
+  end
+  screen.fill()
+  local heads = {
+    Tape.recording and params:get("fxh_tape_mode") == 1,
+    Tape.recording,
+    Tape.playing,
+  }
+  for i = 1, 3 do
+    local x = 64 + (i - 2) * 9
+    screen.level(heads[i] and 15 or 4)
+    screen.rect(x - 3, PATH_Y - 4, 6, 3)
+    screen.rect(x - 1, PATH_Y - 1, 2, 1)
+    screen.fill()
+  end
+end
+
+-- the input level: a bar for one track, two for a pair, with the peak held
+local VU_TOP, VU_BOTTOM, VU_FLOOR = 12, 35, -48
+local peaks = {} -- bar -> { height, time }
+
+local function draw_vu(x, amps)
+  local full = VU_BOTTOM - VU_TOP
+  local w = #amps == 1 and 5 or 3
+  for i, amp in ipairs(amps) do
+    local left = x - 2 + (i - 1) * 4 - (#amps - 1)
+    local h = util.round(Meter.scale(amp, VU_FLOOR) * full)
+    local peak = peaks[i]
+    if not peak or h >= peak[1] or util.time() - peak[2] > 1.2 then
+      peak = { h, util.time() }
+      peaks[i] = peak
+    end
+    screen.level(2)
+    screen.rect(left, VU_TOP, w, full)
+    screen.fill()
+    if h > 0 then
+      screen.level(amp >= 1 and 15 or 9)
+      screen.rect(left, VU_BOTTOM - h, w, h)
+      screen.fill()
+    end
+    if peak[1] > 0 then
+      screen.level(15)
+      screen.rect(left, VU_BOTTOM - peak[1], w, 1)
+      screen.fill()
+    end
+  end
+end
+
+-- What K2 and K3 do, at the left and the right of the reels. Play and record
+-- are lit while they are on.
+local ICONS = {
+  play = { "##.....", "####...", "######.", "#######", "######.", "####...", "##....." },
+  record = { "..###..", ".#####.", "#######", "#######", "#######", ".#####.", "..###.." },
+  menu = { "#######", ".......", ".......", "#######", ".......", ".......", "#######" },
+  loop = { "....#..", ".#####.", "#...#..", "#.....#", "..#...#", ".#####.", "..#...." },
+  undo = { "..#....", ".#.....", "######.", ".#....#", "..#...#", "......#", "..####." },
+}
+
+local function draw_icon(name, x, level)
+  screen.level(level)
+  for row, dots in ipairs(ICONS[name]) do
+    for from, run in dots:gmatch("()(#+)") do screen.rect(x + from - 1, 25 + row, #run, 1) end
+  end
+  screen.fill()
+end
+
+local function draw_keys()
+  local k2, k3 = "play", "record"
+  if alt() then k2, k3 = "loop", "undo" elseif on_tape then k3 = "menu" end
+  if not Tape.name then k2, k3 = "menu", "menu" end
+  local lit = k2 == "play" and Tape.playing or k2 == "loop" and params:get("fxh_tape_loop") == 2
+  draw_icon(k2, 13, lit and 15 or 5)
+  lit = k3 == "record" and Tape.recording or k3 == "menu" or k3 == "undo" and Tape.can_undo
+  draw_icon(k3, 108, lit and 15 or 5)
+end
+
+-- a line over the title, for what needs its whole width
+local function draw_banner(left, right)
+  screen.level(0)
+  screen.rect(0, 0, 128, 10)
+  screen.fill()
+  screen.level(15)
+  screen.move(0, 7)
+  screen.text(left)
+  if right then
+    screen.move(127, 7)
+    screen.text_right(right)
+  end
+end
+
+local function lane_x(seconds)
+  if Tape.length <= 0 then return LANE_X end
+  return LANE_X + util.round((LANE_W - 1) * util.clamp(seconds / Tape.length, 0, 1))
+end
+
+local function draw_loop()
+  local on = params:get("fxh_tape_loop") == 2
+  local a, b = lane_x(params:get("fxh_tape_loop_start")), lane_x(params:get("fxh_tape_loop_end"))
+  if not on and not alt() then return end
+  screen.level(on and 10 or 3)
+  screen.rect(a, LANE_Y - 3, math.max(1, b - a), 1)
+  screen.fill()
+  screen.rect(a, LANE_Y - 4, 1, 3)
+  screen.fill()
+  screen.rect(b, LANE_Y - 4, 1, 3)
+  screen.fill()
+end
+
+--- Everything below the title line, which the script draws.
+function Deck.redraw()
+  screen.level(8)
+  screen.move(127, 7)
+  screen.text_right(clock_text(Tape.at))
+  if menu then draw_menu() return end
+
+  if Tape.note then
+    draw_banner(Tape.note)
+  elseif alt() and Tape.name then
+    draw_banner("loop " .. params:string("fxh_tape_loop"),
+      clock_text(params:get("fxh_tape_loop_start")) .. " > " .. clock_text(params:get("fxh_tape_loop_end")))
+  elseif on_tape then
+    draw_banner(Tape.name, "K3 tape menu")
+  end
+  -- beside the reels: the name, cut short, and what is out of the ordinary
+  if not on_tape then -- the banner has it whole
+    screen.level(Tape.name and 5 or 15)
+    screen.move(0, 18)
+    screen.text(Tape.name and string.sub(Tape.name, 1, 7) or "no tape")
+  end
+  local state = Tape.busy and "saving" or Tape.name and not Tape.ready and "loading"
+    or params:get("fxh_tape_mode") == 2 and "add"
+  if state then
+    screen.level(5)
+    screen.move(127, 18)
+    screen.text_right(state)
+  end
+
+  local target = Tape.target()
+  local played = Tape.length > 0 and util.clamp(Tape.at / Tape.length, 0, 1) or 0
+  local angle = -(Tape.at * 2.4) % (2 * math.pi)
+  draw_reel(LEFT, REEL_Y, 1 - played, angle)
+  draw_reel(RIGHT, REEL_Y, played, angle)
+  draw_path(played)
+  draw_vu(64, #target == 1 and { Tape.input[3] } or { Tape.input[1], Tape.input[2] })
+  draw_keys()
+
+  for i = 1, TRACKS do
+    local y = LANE_Y + (i - 1) * 4
+    local armed = target[1] == i or target[2] == i
+    screen.level(armed and not on_tape and 15 or 3)
+    screen.rect(1, y, 3, 3)
+    screen.fill()
+    screen.level(1)
+    screen.rect(LANE_X, y + 1, LANE_W, 1)
+    screen.fill()
+    local silent = Tape.muted[i] or params:get("fxh_tape_return_" .. i) == 1
+    screen.level(silent and 2 or armed and (Tape.recording and 15 or 10) or 5)
+    for _, s in ipairs(Tape.spans[i]) do
+      local a = lane_x(s[1])
+      screen.rect(a, y, math.max(1, lane_x(s[2]) - a), 3)
+      screen.fill()
+    end
+  end
+
+  if Tape.name then
+    draw_loop()
+    screen.level(15)
+    screen.rect(lane_x(Tape.at), LANE_Y - 4, 1, 20)
+    screen.fill()
+  end
+end
+
+----------------------------------------------------------------------------
+-- the tracks
+
+local Tracks = {}
+
+local STRIP_W = 32
+local TOP, BOTTOM = 20, 46 -- fader travel
+local track = 1
+
+local function id(key, i) return "fxh_tape_" .. key .. "_" .. (i or track) end
+
+function Tracks.key(n, z)
+  if n == 1 then held = z == 1 return end
+  if z ~= 1 then return end
+  Tape.note = nil
+  if n == 2 then
+    params:set(id("return"), params:get(id("return")) % 3 + 1)
+  elseif n == 3 then
+    params:set(id("mute"), Tape.muted[track] and 0 or 1)
+  end
+end
+
+function Tracks.enc(n, d)
+  Tape.note = nil
+  if n == 2 then
+    track = util.clamp(track + (d > 0 and 1 or -1), 1, TRACKS)
+  elseif n == 3 and alt() then
+    params:delta(id("pan"), d)
+  elseif n == 3 then
+    params:set(id("mute"), 0)
+    params:delta(id("level"), d)
+  end
+end
+
+local function pan_text(v)
+  if math.abs(v) < 0.005 then return "center" end
+  return (v < 0 and "L" or "R") .. util.round(math.abs(v) * 100)
+end
+
+--- Everything below the title line, which the script draws.
+function Tracks.redraw()
+  screen.level(15)
+  screen.move(127, 7)
+  if alt() then
+    screen.text_right(pan_text(params:get(id("pan"))))
+  else
+    screen.text_right(Tape.muted[track] and "muted" or Player.db(params:get(id("level"))))
+  end
+
+  for i = 1, TRACKS do
+    local x = (i - 1) * STRIP_W
+    local here = i == track
+    local center = x + STRIP_W // 2
+    screen.level(here and 12 or 3)
+    screen.move(center, 17)
+    screen.text_center(params:string(id("return", i)))
+
+    -- the fader, hollow while the track is muted
+    local fx = center - 5
+    screen.level(1)
+    screen.rect(fx, TOP, 6, BOTTOM - TOP)
+    screen.fill()
+    local h = util.round(params:get(id("level", i)) * (BOTTOM - TOP))
+    if h > 0 then
+      screen.level(here and 15 or 6)
+      if Tape.muted[i] then
+        screen.rect(fx + 0.5, BOTTOM - h + 0.5, 5, h - 1)
+        screen.stroke()
+      else
+        screen.rect(fx, BOTTOM - h, 6, h)
+        screen.fill()
+      end
+    end
+    local amp = Tape.meter(i)
+    local m = util.round(Meter.scale(amp, -48) * (BOTTOM - TOP))
+    if m > 0 then
+      screen.level(amp >= 1 and 15 or 4)
+      screen.rect(fx + 8, BOTTOM - m, 2, m)
+      screen.fill()
+    end
+
+    -- pan: a line with the position on it
+    screen.level(2)
+    screen.rect(center - 10, 51, 21, 1)
+    screen.fill()
+    screen.level(here and 15 or 6)
+    screen.rect(center - 1 + util.round(params:get(id("pan", i)) * 9), 50, 3, 3)
+    screen.fill()
+
+    screen.level(here and 15 or 4)
+    screen.move(center, 62)
+    screen.text_center(i)
+  end
+end
+
+--- For the script's cleanup.
+local function reset()
+  held, menu, on_tape, down, peaks = false, nil, false, nil, {}
+end
+
+return { deck = Deck, tracks = Tracks, reset = reset }

@@ -50,6 +50,7 @@ fx group
   insert      main chain, in place on bus 0
   postTaps    tap synths of sends with tap = post
   postSends   send groups whose return is post-insert
+  postGroup   after the whole rack: empty but for the fx script's tape
 ```
 
 The rack group is made directly after `context.og`, but that is not always
@@ -404,6 +405,66 @@ in `lib/host/`.
   script's `redraw` back while its list is shown, so `redraw` does nothing
   while `Player.choosing` is set. While a file plays the clock also moves the
   position, and notices the end of a file that does not loop on any page.
+
+### The tape
+
+Four mono tracks around the rack (`lib/FxTape.sc`, `lib/host/tape.lua`), in
+the fx script only: a tape takes a lot of memory, and the script has a screen
+and controls for it. The class depends on the rack, not on the script or on
+norns, so the mod could offer it later.
+
+- **Signal path**: the play synth runs in a group just before the rack and
+  sends each track to the main bus ("rack"), to a private bus ("direct") or
+  nowhere. The record synth runs in `FxRack.postGroup` and takes the main bus
+  as the rack leaves it; after it, the direct bus joins the main bus. So a
+  take holds what went through the rack and none of the tracks that are only
+  listened to. The MIX page's out meter is taken before the direct bus joins.
+- **Printing in place**: play and record share one position bus and run in
+  the same block, so a track played through the rack lands exactly where it
+  was, on another track or on itself. Recording a track onto itself is not
+  feedback: a sample is read before it is replaced. An effect with a latency
+  of its own still shifts the sound by that much.
+- **Record modes**: "replace" crossfades into the new sound over 10 ms.
+  "add" keeps the old, except on a track that plays through the rack, which
+  would be doubled: such a take replaces. A track being replaced is silenced
+  on the direct bus, as its new sound is already heard from the rack.
+- **Levels**: one track records the mean of both sides, a pair the sides.
+  Panning has unity gain at the centre, so a centred track bounced to one
+  track keeps its level. Recording to a pair pans it hard left and right.
+- **Memory, not disk streaming**: punching, loops and bouncing in place need
+  to read and write anywhere. The position is a 32 bit float, exact up to
+  2^24 samples: 5:49 at 48 kHz. A 3 minute tape takes about 130 MB, a full
+  one 270. norns has no swap, so the Lua side refuses a tape that would leave
+  less than 100 MB.
+- **Files**: `dust/audio/fx/tapes/<name>/`, tracks as float WAVs, so nothing
+  clips on the way. A take is written to `<n>.new.wav` when it ends, checked
+  for length, and renamed over the old file, which becomes `<n>.prev.wav`:
+  the one level of undo. Undo swaps the two, so undoing twice is redo. A
+  blank track has no file. A take on a track that is still being saved is
+  refused. `tape.lua` holds the length, the loop and the tracks' mix; these
+  params are not in PSETs.
+- **One job queue** for all instances does the buffer and disk work. The
+  engine is freed before the script's cleanup, so `FxTape.free` ends and
+  saves a running take by itself, and the next script's tape waits for that.
+- **A jump ends a take**, and a short dip (128 samples) hides the loop's
+  seam; a loop printed through the rack therefore holds that dip.
+- **Pages** (`lib/host/tape_view.lua`): TAPE is the deck, for what is done
+  while playing; TRACKS is the tape's mixer, with MIX's gestures; the rest is
+  in a menu over the deck. A lane shows a track's recorded parts, which Lua
+  keeps from the positions SC reports (about 1/15 s exact), not a waveform:
+  that would mean reading the files. Undo swaps them with the audio.
+- **Input level**: the direct synth, which always runs, also meters the main
+  bus just before the direct tracks join: exactly what a take would hold.
+- **K3 is record, except on the tape's name**, where it opens the menu. The
+  cursor leaves the name whenever the menu closes, and an icon on each side of
+  the reels always shows what K2 and K3 do: a K3 that opened the menu again was taken for a take
+  that recorded nothing.
+- **Erase and rename** go through SC's job queue, as the files are SC's.
+  Erase counts as a take, so undo covers it.
+- **Reports**: SC sends `/fx/tape/<event>` to matron (position and levels at
+  15 Hz, playing, recording, busy, undo, ready, note), received through the
+  meters' `osc.event` handler. The page and the MIDI params show what SC
+  says, not what was asked.
 
 ## Presets
 

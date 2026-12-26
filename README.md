@@ -230,7 +230,7 @@ script: load the **fx** script below for those.
 The mod also installs a script, **fx** in SELECT, that makes the rack a
 mixing console of its own: for processing what is patched into the norns
 inputs, or a sound file, with no other script. It needs the mod enabled.
-E1 switches between three pages.
+E1 switches between five pages.
 
 **MIX** has a strip for each level the rack has, with the rack's meters:
 
@@ -262,6 +262,50 @@ params menu. The file streams from disk,
 so it can be any length.
 
 ![FILE: a file playing, with its position and level](docs/img/fx-file.png)
+
+**TAPE** is a four-track recorder around the rack. It records what leaves the
+rack, and each of its tracks plays back **direct** (heard, but not recorded
+again), through the **rack** like any other source, or not at all (**off**).
+
+| control | does |
+| ------- | ---- |
+| E2 | move along the tape |
+| E3 | the track or pair to record; one step before track 1 is the tape itself |
+| K2 | play / stop; hold it to go back to the start |
+| K3 | record on / off; on the tape, its menu |
+| K1 + E2, K1 + E3 | loop start, loop end |
+| K1 + K2 | loop on / off |
+| K1 + K3 | undo the last take; again to redo it |
+
+![TAPE: the deck while recording to tracks 3 and 4](docs/img/fx-tape.png)
+
+The bars between the reels show the level a take would get, also while the
+tape is stopped: one for a single track, two for a pair, with the peak held.
+Under them the tape runs past the erase, record and play heads, each lit while
+it works. The icon left of the reels is K2, the one on the right K3: play and
+record, lit while they are on, loop and undo while K1 is held, or the tape
+menu. The lit squares are the tracks a take goes to. The four
+lanes show where each track holds a recording. The menu loads, makes,
+renames and deletes tapes, erases the chosen track, sets the record mode, and
+puts a loop point where the tape is.
+
+**TRACKS** is the tape's mixer and works like MIX: E2 track, E3 level, K1 + E3
+pan, K2 where the track plays (direct, off, rack), K3 mute.
+
+![TRACKS: a strip per track, the fourth one muted](docs/img/fx-tracks.png)
+
+- Recording to 1, 2, 3 or 4 is mono, the mean of both sides; 1+2 and 3+4
+  record in stereo and pan the pair left and right.
+- To print effects onto a track, set it to `rack` and record to that same
+  track. To bounce, set 1 and 2 to `rack` and record to 3+4. Turn `in` and
+  `file` down on MIX if they should not be on it.
+- Mode `replace` overwrites; `add` records on top of what is there. A track
+  that plays through the rack is always replaced.
+- Tapes are 1, 3 or 5:49 minutes long (`new tape length` in the params menu)
+  and are held in memory: about 45, 130 and 270 MB. One that does not fit is
+  refused.
+- Takes are saved when they end, to `dust/audio/fx/tapes/<name>/` as WAV files.
+- All of this is also in PARAMETERS > EDIT > tape, for MIDI maps.
 
 Notes:
 

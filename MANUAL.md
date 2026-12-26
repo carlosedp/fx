@@ -31,6 +31,8 @@ Forum thread: <https://llllllll.co/t/fx-mod/62726>
     - [MIX](#mix)
     - [RACK](#rack)
     - [FILE](#file)
+    - [TAPE](#tape)
+    - [TRACKS](#tracks)
     - [Good to know](#good-to-know)
   - [The params menu](#the-params-menu)
   - [Inserts](#inserts)
@@ -188,7 +190,7 @@ there for exactly that case.
 Load **fx** from SELECT. It is installed with the mod and needs the mod turned
 on; without it, the screen says so. It processes what is patched into the
 norns inputs, or a sound file, with no other script. **E1** switches between
-three pages.
+five pages.
 
 ### MIX
 
@@ -240,6 +242,73 @@ The top right shows `loop` or `once`. For K1 + K2, hold K1 for a moment
 first, as on the RACK page: the hint at the bottom changes to `K2 loop off`
 (or `on`) when K2 is ready to switch it. Loop is also in the params menu
 (PARAMETERS > EDIT > file player).
+
+### TAPE
+
+![TAPE: the deck while recording to tracks 3 and 4](docs/img/fx-tape.png)
+
+A four-track recorder wrapped around the rack: it records what leaves the
+rack, and its tracks can go back in.
+
+| control | does |
+| ------- | ---- |
+| E2 | move along the tape |
+| E3 | the track or pair to record; one step before track 1 is the tape itself |
+| K2 | play / stop; hold it to go back to the start |
+| K3 | record on / off; on the tape, its menu |
+| K1 + E2, K1 + E3 | loop start, loop end |
+| K1 + K2 | loop on / off |
+| K1 + K3 | undo the last take; again to redo it |
+
+The bars between the reels show the level a take would get, also while the
+tape is stopped: one for a single track, two for a pair, with the peak held.
+Under them the tape runs past the erase, record and play heads, each lit while
+it works. The icon left of the reels is K2, the one on the right K3: play and
+record, lit while they are on, loop and undo while K1 is held, or the tape
+menu. The lit squares are the tracks a take goes to. 
+
+**First take.** Press K3 for the tape menu and choose `new tape...`. Pick a
+track or a pair with E3 and press K3: the tape starts and records until the
+next K3. K2 stops it. Hold K2 to go back to the start and hear it: K2 alone
+plays on from where the tape stopped. The four lanes show where each track holds a recording.
+
+**Overdub.** Leave the recorded tracks on `direct`: you hear them, but only
+the new sound is recorded.
+
+**The tape menu.** Turn E3 left past track 1, until the tape's name is bright,
+and press K3. E2 moves, K3 chooses (E3 changes an option), K2 closes. It loads,
+makes, renames and deletes tapes, erases the chosen track (K1 + K3 brings it
+back), sets the record mode, and puts a loop point where the tape is.
+
+**Print effects onto a track.** On TRACKS, set the track to `rack`, load the effects, and
+record to that same track. The sound keeps its place on the tape. K1 + K3
+brings the dry track back.
+
+**Bounce 1+2 to 3+4.** Set tracks 1 and 2 to `rack`, 3 and 4 to `direct`,
+and record to `3+4`. Turn `in` and `file` down on MIX first, or they will be
+on it too.
+
+A single track records in mono, a pair in stereo. `replace` overwrites,
+`add` records on top; a track playing through the rack is always replaced.
+Moving the position is blocked while recording. Tapes of 1, 3 or 5:49 minutes
+are held in memory and saved after each take to `dust/audio/fx/tapes`.
+Params to map to MIDI are in PARAMETERS > EDIT > tape.
+
+### TRACKS
+
+The tape's mixer, with the gestures of MIX.
+
+![TRACKS: a strip per track, the fourth one muted](docs/img/fx-tracks.png)
+
+| control | does |
+| ------- | ---- |
+| E2      | choose a track |
+| E3      | its level |
+| K1 + E3 | its pan |
+| K2      | where it plays: direct, off, rack |
+| K3      | mute |
+
+Mutes are not saved. Levels, pans and returns are kept with each tape.
 
 ### Good to know
 

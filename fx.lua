@@ -6,7 +6,8 @@
 -- the fx rack, no other
 -- script needed
 --
--- E1 page: MIX, RACK, FILE
+-- E1 page: MIX, RACK, FILE,
+--   TAPE, TRACKS
 --
 -- MIX
 -- E2 strip, E3 level
@@ -20,6 +21,18 @@
 -- K1 + K2 loop on / off
 -- E2 seek, E3 level
 --
+-- TAPE
+-- E2 position, E3 track or tape
+-- K2 play (hold: from start)
+-- K3 record; on tape: menu
+-- K1 + E2, E3 loop points
+-- K1 + K2 loop, K1 + K3 undo
+--
+-- TRACKS
+-- E2 track, E3 level
+-- K1 + E3 pan
+-- K2 plays where, K3 mute
+--
 -- needs the fx mod enabled
 --
 -- https://github.com/vehka/fx
@@ -32,8 +45,10 @@ local presets = require 'fx/lib/presets'
 local Meter = require 'fx/lib/meter'
 local Console = require 'fx/lib/host/console'
 local Player = require 'fx/lib/host/player'
+local Tape = require 'fx/lib/host/tape'
+local TapeView = require 'fx/lib/host/tape_view'
 
-local pages = { "mix", "rack", "file" }
+local pages = { "mix", "rack", "file", "tape", "tracks" }
 local page = 1
 local rack -- the rack page, an instance of its own
 local running = false
@@ -54,21 +69,16 @@ local function set_monitor(on)
   audio.level_monitor(on and util.dbamp(db) or 0)
 end
 
--- the page names along the top, the current one bright and underlined
+-- the page's name and where it is among the others: five names would run into
+-- the reading each page puts at the right
 local function draw_title()
-  local x = 0
-  for i, name in ipairs(pages) do
-    local here = i == page
-    local w = screen.text_extents(name) or #name * 4
-    screen.level(here and 15 or 4)
-    screen.move(x, 7)
-    screen.text(name)
-    if here then
-      screen.move(x, 8.5)
-      screen.line(x + w, 8.5)
-      screen.stroke()
-    end
-    x = x + w + 7
+  screen.level(15)
+  screen.move(0, 7)
+  screen.text(pages[page])
+  for i = 1, #pages do
+    screen.level(i == page and 15 or 3)
+    screen.rect(27 + i * 5, 3, 3, 3)
+    screen.fill()
   end
 end
 
@@ -83,9 +93,10 @@ local function start_ui()
   ui_clock = clock.run(function()
     while true do
       clock.sleep(1 / 15)
-      -- the file browser closed: draw the page again
-      if was_choosing and not Player.choosing then dirty = true end
-      was_choosing = Player.choosing
+      -- a file or tape list closed: draw the page again
+      local choosing = Player.choosing or Tape.choosing
+      if was_choosing and not choosing then dirty = true end
+      was_choosing = choosing
       if Player.playing then
         Player.position()
         dirty = dirty or page ~= 2
@@ -103,6 +114,7 @@ function init()
   running = true
 
   Player.add_params()
+  Tape.add_params()
   params:add_option("fxh_dry_monitor", "dry monitor", { "off", "on" }, 1)
   params:set_action("fxh_dry_monitor", function(v) set_monitor(v == 2) end)
   Console.add_params()
@@ -125,6 +137,7 @@ function init()
 
   rack = Page.new{ redraw = mark, draw_title = draw_title }
   rack.init()
+  Tape.start(mark)
   start_ui()
 end
 
@@ -136,8 +149,12 @@ function key(n, z)
   elseif page == 2 then
     rack.key(n, z)
     return -- the rack page redraws itself
-  else
+  elseif page == 3 then
     Player.view.key(n, z)
+  elseif page == 4 then
+    TapeView.deck.key(n, z)
+  else
+    TapeView.tracks.key(n, z)
   end
   redraw()
 end
@@ -152,15 +169,19 @@ function enc(n, d)
   elseif page == 2 then
     rack.enc(n, d)
     return
-  else
+  elseif page == 3 then
     Player.view.enc(n, d)
+  elseif page == 4 then
+    TapeView.deck.enc(n, d)
+  else
+    TapeView.tracks.enc(n, d)
   end
   redraw()
 end
 
 function redraw()
-  -- the file browser has the screen (see Player.choosing)
-  if Player.choosing then return end
+  -- a list has the screen (see Player.choosing)
+  if Player.choosing or Tape.choosing then return end
   if not running then
     screen.clear()
     screen.level(15)
@@ -179,7 +200,15 @@ function redraw()
   end
   screen.clear()
   draw_title()
-  if page == 1 then Console.redraw() else Player.view.redraw() end
+  if page == 1 then
+    Console.redraw()
+  elseif page == 3 then
+    Player.view.redraw()
+  elseif page == 4 then
+    TapeView.deck.redraw()
+  else
+    TapeView.tracks.redraw()
+  end
   screen.update()
 end
 
@@ -195,5 +224,7 @@ function cleanup()
   if rack then rack.deinit() end
   -- norns frees the engine before cleanup: nothing to stop there
   Player.reset()
+  Tape.reset()
+  TapeView.reset()
   audio.level_monitor(util.dbamp(norns.state.mix and norns.state.mix.monitor or 0))
 end

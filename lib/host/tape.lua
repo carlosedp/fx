@@ -1,0 +1,557 @@
+-- The fx host script's tape: a four-track recorder around the rack (FxTape in
+-- SC). Each track plays through the rack, straight to the output, or not at
+-- all; a take records what leaves the rack, on one track (the mean of both
+-- sides) or on a pair in stereo. Its pages are in tape_view.lua.
+--
+-- A tape is a directory in dust/audio/fx/tapes: 1.wav to 4.wav, <n>.prev.wav
+-- for undo, and tape.lua with its length, its mix and where each track holds
+-- a recording. The audio files are SC's business; this module keeps the rest.
+
+local Meter = require 'fx/lib/meter'
+local Player = require 'fx/lib/host/player'
+
+local TRACKS = 4
+local LENGTHS = { 60, 180, 349 } -- seconds; SC counts samples up to 5:49
+local TARGETS = { { 1 }, { 2 }, { 3 }, { 4 }, { 1, 2 }, { 3, 4 } }
+local TARGET_NAMES = { "1", "2", "3", "4", "1+2", "3+4" }
+local RETURNS = { "off", "rack", "direct" }
+local RESERVE = 100 * 1024 -- KB of memory a tape must leave free
+
+local Tape = {
+  name = nil,
+  length = 0,      -- seconds
+  at = 0,          -- position in seconds, as SC last reported it
+  ready = false,   -- loaded in SC
+  playing = false,
+  recording = false,
+  busy = false,    -- SC is writing files
+  can_undo = false,
+  level = { 0, 0, 0, 0 },  -- what each track plays
+  input = { 0, 0, 0 },     -- what a take would hold: left, right, their mean
+  spans = { {}, {}, {}, {} }, -- per track, the recorded parts: { from, to }
+  muted = {},      -- track -> true
+  note = nil,      -- a message on the page until the next input
+  choosing = false, -- a list has the screen
+  redraw = function() end, -- set by the script: something changed
+}
+
+local before = nil     -- spans of the last take's tracks before it, for undo
+local take_at = nil    -- how far the running take has been drawn
+local seek_clock = nil
+local doomed = nil     -- a tape to delete once SC has let go of it
+local loading = false  -- the mix is being set from tape.lua
+
+local function dir_of(name) return _path.audio .. "fx/tapes/" .. name .. "/" end
+local function exists(id) return params.lookup[id] ~= nil end
+local function silently(id, v) if exists(id) then params:set(id, v, true) end end
+
+--- The level to show for a track: what it would record while it is chosen
+-- and the tape is stopped or recording, otherwise what it plays.
+function Tape.meter(i)
+  local target = Tape.target()
+  if Tape.recording or not Tape.playing then
+    if #target == 1 and target[1] == i then return Tape.input[3] end
+    if #target == 2 and target[1] == i then return Tape.input[1] end
+    if #target == 2 and target[2] == i then return Tape.input[2] end
+  end
+  return Tape.level[i]
+end
+
+--- The tracks the next take goes to.
+function Tape.target() return TARGETS[params:get("fxh_tape_target")] end
+
+--- A name that is safe as a directory, or nil.
+function Tape.clean(name)
+  name = tostring(name or ""):gsub("[^%w%-_ ]", ""):gsub("^%s+", ""):gsub("%s+$", "")
+  return name ~= "" and name or nil
+end
+
+--- The names of all tapes, sorted.
+function Tape.list()
+  local out = {}
+  local dir = _path.audio .. "fx/tapes/"
+  if not util.file_exists(dir) then return out end
+  for _, entry in ipairs(util.scandir(dir)) do
+    local name = entry:match("^(.-)/$")
+    if name and util.file_exists(dir_of(name) .. "tape.lua") then table.insert(out, name) end
+  end
+  table.sort(out)
+  return out
+end
+
+-- Would a tape of this length leave the device enough memory? There is no
+-- swap on norns, so running out stops everything.
+local function fits(length)
+  local f = io.open("/proc/meminfo")
+  local free = f and tonumber(f:read("a"):match("MemAvailable:%s*(%d+)"))
+  if f then f:close() end
+  if not free then return true end
+  local function kb(seconds) return seconds * 48000 * 4 * TRACKS / 1024 end
+  if Tape.ready then free = free + kb(Tape.length) end -- given back first
+  return free - kb(length) >= RESERVE
+end
+
+----------------------------------------------------------------------------
+-- where the tracks hold recordings
+
+-- add a part to a list, joining what it touches
+local function add_span(list, from, to)
+  if to <= from then return list end
+  local out = {}
+  for _, s in ipairs(list) do
+    if s[2] < from or s[1] > to then
+      table.insert(out, s)
+    else
+      from, to = math.min(from, s[1]), math.max(to, s[2])
+    end
+  end
+  table.insert(out, { from, to })
+  table.sort(out, function(a, b) return a[1] < b[1] end)
+  return out
+end
+
+-- remember what a take or an erase on these tracks is about to change
+local function keep_spans(tracks)
+  before = {}
+  for _, i in ipairs(tracks) do before[i] = Tape.spans[i] end
+end
+
+-- the running take has come this far
+local function extend_take(to)
+  if not take_at then return end
+  local function add(a, b)
+    for i in pairs(before) do Tape.spans[i] = add_span(Tape.spans[i], a, b) end
+  end
+  if to < take_at then -- round the loop
+    add(take_at, params:get("fxh_tape_loop_end"))
+    add(params:get("fxh_tape_loop_start"), to)
+  else
+    add(take_at, to)
+  end
+  take_at = to
+end
+
+----------------------------------------------------------------------------
+-- the mix, kept with the tape
+
+--- Write the tape's length, mix and recorded parts.
+function Tape.save_mix()
+  if not Tape.name or not exists("fxh_tape_loop") then return end
+  local t = {
+    version = 1, length = Tape.length, spans = Tape.spans, returns = {}, levels = {}, pans = {},
+    loop = params:get("fxh_tape_loop"),
+    loop_start = params:get("fxh_tape_loop_start"),
+    loop_end = params:get("fxh_tape_loop_end"),
+  }
+  for i = 1, TRACKS do
+    t.returns[i] = params:get("fxh_tape_return_" .. i)
+    t.levels[i] = params:get("fxh_tape_level_" .. i)
+    t.pans[i] = params:get("fxh_tape_pan_" .. i)
+  end
+  tab.save(t, dir_of(Tape.name) .. "tape.lua")
+end
+
+local function send_loop()
+  if loading then return end
+  engine.tape_loop(params:get("fxh_tape_loop") - 1, params:get("fxh_tape_loop_start"), params:get("fxh_tape_loop_end"))
+end
+
+-- set a param and run its action even if the value is the same
+local function apply(id, v)
+  params:set(id, v, true)
+  params:lookup_param(id):bang()
+end
+
+local function load_mix(t)
+  loading = true
+  for i = 1, TRACKS do
+    apply("fxh_tape_return_" .. i, t.returns and t.returns[i] or 3)
+    apply("fxh_tape_level_" .. i, t.levels and t.levels[i] or 1)
+    apply("fxh_tape_pan_" .. i, t.pans and t.pans[i] or 0)
+  end
+  params:set("fxh_tape_loop", t.loop or 1, true)
+  params:set("fxh_tape_loop_start", t.loop_start or 0, true)
+  params:set("fxh_tape_loop_end", t.loop_end or t.length, true)
+  loading = false
+end
+
+----------------------------------------------------------------------------
+-- tapes
+
+--- Load a tape. Returns false, with a note, if that is not possible.
+function Tape.open(name)
+  local t = name and util.file_exists(dir_of(name) .. "tape.lua") and tab.load(dir_of(name) .. "tape.lua")
+  if type(t) ~= "table" or type(t.length) ~= "number" then
+    Tape.note = "cannot read tape"
+    return false
+  elseif not fits(t.length) then
+    Tape.note = "not enough memory"
+    return false
+  end
+  Tape.save_mix()
+  Tape.name, Tape.length = name, t.length
+  Tape.at, Tape.ready, Tape.can_undo = 0, false, false
+  before, take_at = nil, nil
+  for i = 1, TRACKS do
+    -- a tape from before the parts were kept: all of a track that has a file
+    local whole = util.file_exists(dir_of(name) .. i .. ".wav") and { { 0, t.length } } or {}
+    Tape.spans[i] = t.spans and t.spans[i] or whole
+    if exists("fxh_tape_mute_" .. i) then params:set("fxh_tape_mute_" .. i, 0) end
+  end
+  silently("fxh_tape_name", name)
+  engine.tape_open(dir_of(name), t.length)
+  load_mix(t)
+  -- the loop is sent once SC is ready: loading resets it to the whole tape
+  return true
+end
+
+--- Make a blank tape and load it.
+function Tape.create(name, length)
+  name = Tape.clean(name)
+  if not name then
+    Tape.note = "no name"
+    return false
+  elseif util.file_exists(dir_of(name)) then
+    Tape.note = name .. " exists"
+    return false
+  elseif not fits(length) then
+    Tape.note = "not enough memory"
+    return false
+  end
+  -- not util.make_dir, which does not quote: "tape 1" would make two
+  -- directories. Tape.clean leaves nothing in a name that needs escaping.
+  _norns.execute('mkdir -p "' .. dir_of(name) .. '"')
+  tab.save({ version = 1, length = length }, dir_of(name) .. "tape.lua")
+  return Tape.open(name)
+end
+
+-- Only what a tape consists of: anything else in the directory stays, and
+-- the directory with it.
+local function remove(name)
+  local dir = dir_of(name)
+  for i = 1, TRACKS do
+    for _, kind in ipairs({ "", ".prev", ".new", ".swap" }) do os.remove(dir .. i .. kind .. ".wav") end
+  end
+  os.remove(dir .. "tape.lua")
+  os.remove(dir)
+end
+
+--- Delete the loaded tape. Its files go when SC has let go of them.
+function Tape.delete()
+  if not Tape.name then return end
+  doomed = Tape.name
+  Tape.spans = { {}, {}, {}, {} }
+  Tape.name, Tape.length, Tape.at = nil, 0, 0
+  silently("fxh_tape_name", "")
+  engine.tape_close()
+end
+
+----------------------------------------------------------------------------
+-- transport
+
+-- the params follow what SC reports, whoever asked for it
+local function show()
+  silently("fxh_tape_play", Tape.playing and 1 or 0)
+  silently("fxh_tape_rec", Tape.recording and 1 or 0)
+end
+
+local function loaded()
+  if Tape.ready then return true end
+  Tape.note = Tape.name and "loading" or "no tape"
+  show()
+  return false
+end
+
+function Tape.play() if loaded() then engine.tape_play(Tape.at) end end
+function Tape.stop() engine.tape_stop() end
+function Tape.toggle() if Tape.playing then Tape.stop() else Tape.play() end end
+
+function Tape.record(on)
+  if not on then engine.tape_rec(0, 0) return end
+  if not loaded() then return end
+  local target = Tape.target()
+  -- a stereo take is heard as it was recorded
+  if #target == 2 then
+    params:set("fxh_tape_pan_" .. target[1], -1)
+    params:set("fxh_tape_pan_" .. target[2], 1)
+  end
+  engine.tape_rec(1, Tape.at)
+end
+
+--- Go to a position. While the tape plays SC is asked once the encoder has
+-- rested a moment, and a running take is left alone: a jump would end it.
+function Tape.locate(seconds)
+  if not Tape.name or Tape.recording then return end
+  Tape.at = util.clamp(seconds, 0, math.max(0, Tape.length - 0.01))
+  if not Tape.playing then return end
+  if seek_clock then clock.cancel(seek_clock) end
+  seek_clock = clock.run(function()
+    clock.sleep(0.15)
+    seek_clock = nil
+    if Tape.playing and not Tape.recording then engine.tape_play(Tape.at) end
+  end)
+end
+
+function Tape.undo()
+  if Tape.recording or Tape.busy or not Tape.can_undo then
+    Tape.note = "nothing to undo"
+    return
+  end
+  engine.tape_undo()
+  for i, spans in pairs(before or {}) do before[i], Tape.spans[i] = Tape.spans[i], spans end
+  Tape.save_mix()
+  Tape.note = "last take swapped"
+end
+
+--- Blank the tracks that are set to be recorded. Undo brings them back.
+function Tape.erase()
+  if not loaded() then return end
+  if Tape.recording or Tape.busy then
+    Tape.note = "still recording"
+    return
+  end
+  local target = Tape.target()
+  keep_spans(target)
+  for _, i in ipairs(target) do Tape.spans[i] = {} end
+  engine.tape_erase(target[1], target[2] or 0)
+  Tape.note = "erased " .. params:string("fxh_tape_target")
+end
+
+--- Move a loop point by d seconds; the two keep a little apart.
+function Tape.move_loop(point, d)
+  if not Tape.name then return end
+  local from, to = params:get("fxh_tape_loop_start"), params:get("fxh_tape_loop_end")
+  if point == "start" then
+    params:set("fxh_tape_loop_start", util.clamp(from + d, 0, math.max(0, to - 0.1)))
+  else
+    params:set("fxh_tape_loop_end", util.clamp(to + d, from + 0.1, Tape.length))
+  end
+end
+
+--- Put a loop point where the tape is. A point past the other one takes the
+-- whole rest of the tape with it.
+function Tape.loop_here(point)
+  if not Tape.name then return end
+  local at = Tape.at
+  if point == "start" then
+    at = math.min(at, Tape.length - 0.1)
+    if params:get("fxh_tape_loop_end") < at + 0.1 then params:set("fxh_tape_loop_end", Tape.length) end
+    params:set("fxh_tape_loop_start", at)
+  else
+    at = math.max(at, 0.1)
+    if params:get("fxh_tape_loop_start") > at - 0.1 then params:set("fxh_tape_loop_start", 0) end
+    params:set("fxh_tape_loop_end", at)
+  end
+end
+
+-- what SC reports: /fx/tape/<event>
+local events = {
+  pos = function(a)
+    local at = tonumber(a[1]) or 0
+    if not seek_clock then Tape.at = at end
+    extend_take(at)
+    for i = 1, TRACKS do Tape.level[i] = tonumber(a[i + 1]) or 0 end
+  end,
+  input = function(a)
+    for i = 1, 3 do Tape.input[i] = tonumber(a[i]) or 0 end
+  end,
+  playing = function(a)
+    Tape.playing = a[1] == 1
+    if not Tape.playing then Tape.level = { 0, 0, 0, 0 } end
+    show()
+  end,
+  recording = function(a)
+    Tape.recording = a[1] == 1
+    if Tape.recording then
+      keep_spans(Tape.target())
+      take_at = tonumber(a[2]) or Tape.at
+    else
+      take_at = nil
+    end
+    show()
+  end,
+  busy = function(a) Tape.busy = a[1] == 1 end,
+  undo = function(a)
+    Tape.can_undo = a[1] == 1
+    if Tape.can_undo then Tape.save_mix() end
+  end,
+  renamed = function(a)
+    local name = tostring(a[1]):match("([^/]+)/?$")
+    if Tape.name and name then
+      Tape.name = name
+      silently("fxh_tape_name", name)
+      Tape.save_mix()
+    end
+  end,
+  note = function(a) Tape.note = tostring(a[1]) show() end,
+  ready = function(a)
+    -- SC says which tape: another one may have been chosen meanwhile
+    Tape.ready = a[1] == 1 and Tape.name ~= nil and a[2] == dir_of(Tape.name)
+    if Tape.ready then send_loop() end
+    if doomed and doomed ~= Tape.name then
+      remove(doomed)
+      doomed = nil
+    end
+  end,
+}
+
+----------------------------------------------------------------------------
+-- choosing tapes: norns' own list and text entry
+
+-- like fileselect, listselect does not keep a script that draws on a timer
+-- off the screen; the script checks `choosing`
+local function list(entries, callback)
+  Tape.choosing = true
+  require('listselect').enter(entries, function(entry)
+    Tape.choosing = false
+    callback(entry)
+    Tape.redraw()
+  end)
+end
+
+function Tape.ask_new()
+  local n = 1
+  while util.file_exists(dir_of("tape " .. n)) do n = n + 1 end
+  require('textentry').enter(function(name)
+    if name then Tape.create(name, LENGTHS[params:get("fxh_tape_length")]) end
+    Tape.redraw()
+  end, "tape " .. n, "new tape")
+end
+
+function Tape.ask_delete()
+  if not Tape.name then return end
+  local yes = "delete " .. Tape.name
+  list({ "keep " .. Tape.name, yes }, function(entry) if entry == yes then Tape.delete() end end)
+end
+
+function Tape.ask_rename()
+  if not loaded() then return end
+  require('textentry').enter(function(name)
+    name = name and Tape.clean(name)
+    if name and name ~= Tape.name then
+      if util.file_exists(dir_of(name)) then
+        Tape.note = name .. " exists"
+      else
+        engine.tape_rename(dir_of(name))
+      end
+    end
+    Tape.redraw()
+  end, Tape.name, "rename tape")
+end
+
+--- Load one of the tapes, listed with their lengths.
+function Tape.choose()
+  local entries, names = {}, {}
+  for _, name in ipairs(Tape.list()) do
+    local t = tab.load(dir_of(name) .. "tape.lua")
+    local length = type(t) == "table" and tonumber(t.length) or 0
+    local entry = string.format("%s  %d:%02d", name, length // 60, length % 60)
+    table.insert(entries, entry)
+    names[entry] = name
+  end
+  if #entries == 0 then
+    Tape.note = "no tapes yet"
+    return
+  end
+  list(entries, function(entry)
+    if names[entry] and names[entry] ~= Tape.name then Tape.open(names[entry]) end
+  end)
+end
+
+----------------------------------------------------------------------------
+-- params
+
+local function trigger(id, name, fn)
+  params:add_trigger(id, name)
+  params:set_action(id, fn)
+end
+
+local function toggle(id, name, fn)
+  params:add_binary(id, name, "toggle", 0)
+  params:set_save(id, false) -- a PSET never starts the tape
+  params:set_action(id, fn)
+end
+
+function Tape.add_params()
+  local seconds = controlspec.new(0, LENGTHS[#LENGTHS], 'lin', 0.01, 0, "s", 0.1 / LENGTHS[#LENGTHS])
+  params:add_group("fxh_tape", "tape", 18 + TRACKS * 4)
+  trigger("fxh_tape_choose", "load tape...", Tape.choose)
+  trigger("fxh_tape_new", "new tape...", Tape.ask_new)
+  params:add_option("fxh_tape_length", "new tape length", { "1 min", "3 min", "5:49" }, 2)
+  trigger("fxh_tape_rename", "rename tape...", Tape.ask_rename)
+  trigger("fxh_tape_delete", "delete tape...", Tape.ask_delete)
+  toggle("fxh_tape_play", "play", function(v)
+    if v == 1 then Tape.play() else Tape.stop() end
+  end)
+  toggle("fxh_tape_rec", "record", function(v) Tape.record(v == 1) end)
+  trigger("fxh_tape_rewind", "back to start", function() Tape.locate(0) end)
+  trigger("fxh_tape_undo", "undo / redo take", Tape.undo)
+  trigger("fxh_tape_erase", "erase track", Tape.erase)
+  params:add_option("fxh_tape_target", "record to", TARGET_NAMES, 1)
+  params:set_action("fxh_tape_target", function(v) engine.tape_arm(TARGETS[v][1], TARGETS[v][2] or 0) end)
+  params:add_option("fxh_tape_mode", "record mode", { "replace", "add" }, 1)
+  params:set_action("fxh_tape_mode", function(v) engine.tape_add(v - 1) end)
+  params:add_option("fxh_tape_loop", "loop", { "off", "on" }, 1)
+  params:add_control("fxh_tape_loop_start", "loop start", seconds)
+  params:add_control("fxh_tape_loop_end", "loop end", seconds)
+  trigger("fxh_tape_loop_in", "loop starts here", function() Tape.loop_here("start") end)
+  trigger("fxh_tape_loop_out", "loop ends here", function() Tape.loop_here("end") end)
+  -- from here on what is kept with the tape, not in a PSET
+  for _, id in ipairs({ "fxh_tape_loop", "fxh_tape_loop_start", "fxh_tape_loop_end" }) do
+    params:set_action(id, send_loop)
+    params:set_save(id, false)
+  end
+  for i = 1, TRACKS do
+    local function track(key, name, action)
+      local id = "fxh_tape_" .. key .. "_" .. i
+      params:set_save(id, false)
+      params:set_action(id, function(v) engine.tape_track(i, name, action and action(v) or v) end)
+    end
+    params:add_option("fxh_tape_return_" .. i, "track " .. i .. " plays", RETURNS, 3)
+    track("return", "return", function(v) return v - 1 end)
+    params:add_control("fxh_tape_level_" .. i, "track " .. i .. " level", controlspec.new(0, 1, 'lin', 0, 1),
+      function(p) return Player.db(p:get()) end)
+    track("level", "level", function(v) return Tape.muted[i] and 0 or v end)
+    params:add_control("fxh_tape_pan_" .. i, "track " .. i .. " pan", controlspec.new(-1, 1, 'lin', 0.01, 0))
+    track("pan", "pan")
+    toggle("fxh_tape_mute_" .. i, "track " .. i .. " mute", function(v)
+      Tape.muted[i] = v == 1 or nil
+      params:lookup_param("fxh_tape_level_" .. i):bang()
+    end)
+  end
+  -- which tape was loaded, for the script's PSET
+  params:add_text("fxh_tape_name", "loaded tape", "")
+  params:hide("fxh_tape_name")
+end
+
+--- Once the script's PSET has been read: load the last tape.
+function Tape.start(redraw)
+  Tape.redraw = redraw or Tape.redraw
+  for name, fn in pairs(events) do
+    Meter.handle("/fx/tape/" .. name, function(args)
+      fn(args)
+      Tape.redraw()
+    end)
+  end
+  params:lookup_param("fxh_tape_target"):bang()
+  params:lookup_param("fxh_tape_mode"):bang()
+  local name = Tape.clean(params:get("fxh_tape_name"))
+  if name and util.file_exists(dir_of(name)) then Tape.open(name) end
+end
+
+--- For the script's cleanup. norns has freed the engine by then, which ends
+-- and saves a running take by itself.
+function Tape.reset()
+  Tape.save_mix()
+  if seek_clock then clock.cancel(seek_clock) end
+  seek_clock, doomed, before, take_at = nil, nil, nil, nil
+  Tape.spans, Tape.muted = { {}, {}, {}, {} }, {}
+  for name in pairs(events) do Meter.handle("/fx/tape/" .. name, nil) end
+  Tape.name, Tape.length, Tape.at, Tape.note = nil, 0, 0, nil
+  Tape.ready, Tape.playing, Tape.recording = false, false, false
+  Tape.busy, Tape.can_undo, Tape.choosing = false, false, false
+  Tape.level, Tape.input = { 0, 0, 0, 0 }, { 0, 0, 0 }
+  Tape.redraw = function() end
+end
+
+return Tape
