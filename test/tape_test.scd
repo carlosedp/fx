@@ -23,7 +23,7 @@ Server.default.options.sampleRate = 48000;   // local
 
 
 // a step that never answers must not hold up the run
-SystemClock.sched(45, { "TAPE FAILED: timed out".postln; 1.exit });   // local
+SystemClock.sched(60, { "TAPE FAILED: timed out".postln; 1.exit });   // local
 fork { try {
 	var s, tape, dir, src, half, events = List.new, a, b, c, d, x, y, cap, capBuf, first;
 	var grab = { |buf| var data; buf.loadToFloatArray(action: { |arr| data = arr }); data };   // inline, in a routine
@@ -158,6 +158,45 @@ fork { try {
 	tape.rename(dir);
 	settle.();
 
+	// lift a piece of 1 + 2, and drop it elsewhere
+	tape.lift([1, 2], 0.2, 0.4);
+	settle.();
+	c = track.(1);
+	check.("lift leaves silence behind and the rest alone", peak.(c, 9600, 19199) == 0
+		and: { differs.(a, c, 1, 0, 9600 - 257) == 0 } and: { differs.(a, c, 1, 19200 + 257, 95999) == 0 });
+	check.("without clicks at the cuts (step %)".format(maxStep.(c).round(0.001)), maxStep.(c) < 0.02);
+	tape.drop([3, 4], 1);
+	settle.();
+	c = track.(3); d = track.(4);
+	x = (0..9599).collect { |i| max((c[48000 + i] - a[9600 + i]).abs, (d[48000 + i] - b[9600 + i]).abs) }.maxItem;
+	check.("drop puts it on other tracks, sample for sample (error %)".format(x), x == 0 and: { peak.(c, 0, 47700) == 0 });
+	tape.drop([3, 4], 1.2);
+	settle.();
+	c = track.(3);
+	check.("a second one joins it without a gap or a click (step %)".format(maxStep.(c).round(0.001)), maxStep.(c) < 0.03
+		and: { peak.(c, 57600 - 220, 57600) > 0.02 });
+	tape.undo;
+	settle.();
+	check.("undo takes back one drop", peak.(track.(3), 57600 + 257, 95999) == 0 and: { peak.(track.(3), 48000, 57599) > 0.1 });
+	tape.drop([1], 0);
+	0.05.wait;
+	check.("a stereo clip does not go on one track", last.(\note)[1].asString.contains("stereo"));
+	tape.lift([3], 1.05, 1.1, 0);
+	settle.();
+	check.("a copy leaves the tape as it was", tape.clip.size == 1 and: { peak.(track.(3), 48000, 57599) > 0.1 });
+	tape.drop([3, 4], 1.95);
+	settle.();
+	check.("one track's clip fills a pair, cut off at the end of the tape", peak.(track.(3), 93800, 95999) > 0.05
+		and: { differs.(track.(3), track.(4), 1, 93600, 95999) == 0 });
+	tape.erase([3, 4]);
+	tape.lift([1, 2], 0.2, 0.21, 0);
+	tape.erase([1, 2]);
+	settle.();
+	// as before for what follows
+	tape.undo;
+	settle.();
+	a = track.(1);
+
 	// a direct track is heard but not recorded
 	[1, 2].do { |t| tape.setTrack(t, \return, 2) };
 	capBuf = Buffer.alloc(s, 48000, 2);
@@ -180,6 +219,44 @@ fork { try {
 	check.("nor in the input meter", last.(\input)[1] < 0.001);
 	check.("play, jump and stop do not click (step %)".format(maxStep.(d).round(0.001)), maxStep.(d) < 0.02);
 	capBuf.free;
+
+	// a take that waits for a signal
+	tape.arm([3]);
+	tape.record(0.3, 0.05);
+	0.3.wait;
+	check.("armed, the tape stands still and records nothing", tape.waiting and: { tape.playing.not } and: { tape.recording.not }
+		and: { tape.position == 14400 });
+	tape.punchOut;
+	0.1.wait;
+	check.("and can be called off", tape.waiting.not and: { peak.(track.(3)) == 0 } and: { last.(\busy) == [\busy, 0] });
+	tape.record(0.3, 0.05);
+	0.3.wait;
+	src = Synth(\tapeSrc, [], FxRack.group, \addBefore);
+	0.4.wait;
+	check.("a signal starts it", tape.waiting.not and: { tape.playing } and: { tape.recording });
+	tape.stop;
+	src.set(\gate, 0);
+	settle.();
+	d = track.(3);
+	x = d.detectIndex { |v| v.abs > 0.02 } - 14400;
+	check.("from where the tape stood, on the first sound (% samples in)".format(x), (x >= 0) and: { x < 480 }
+		and: { peak.(d, 0, 14399) == 0 });
+	tape.undo;
+	settle.();
+	tape.play(0);
+	tape.record(nil, 0.05);
+	0.3.wait;
+	check.("a tape that plays goes on while the take waits", tape.playing and: { tape.waiting });
+	src = Synth(\tapeSrc, [], FxRack.group, \addBefore);
+	0.3.wait;
+	tape.stop;
+	src.set(\gate, 0);
+	settle.();
+	d = track.(3);
+	x = d.detectIndex { |v| v.abs > 0.02 };
+	check.("and punches in with the sound (at % s)".format((x / 48000).round(0.01)), (x - 14400).abs < 4800);
+	tape.undo;
+	settle.();
 
 	// adding keeps what was there
 	src = Synth(\tapeSrc, [\amp, 0.1, \freq, 330], FxRack.group, \addBefore);
@@ -233,7 +310,7 @@ fork { try {
 	tape.free;
 	0.5.wait;
 	x = events.select { |e| e[0] == \note }.size;
-	check.("nothing complained along the way", x == 1);
+	check.("nothing complained along the way", x == 2);
 	("rm -rf" + dir.shellQuote).systemCmd;
 
 	if(failures.isEmpty) { "TAPE PASS".postln } { ("TAPE FAILED: " ++ failures.size).postln };

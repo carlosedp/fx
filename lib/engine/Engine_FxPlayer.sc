@@ -32,13 +32,15 @@ Engine_FxPlayer : CroneEngine {
 		this.tapeCommand(\tape_close, "", { tape.close });
 		this.tapeCommand(\tape_play, "f", { |msg| tape.play(msg[1]) });
 		this.tapeCommand(\tape_stop, "", { tape.stop });
-		this.tapeCommand(\tape_rec, "if", { |msg| if(msg[1] > 0) { tape.record(msg[2]) } { tape.punchOut } });
+		this.tapeCommand(\tape_rec, "iff", { |msg| if(msg[1] > 0) { tape.record(msg[2], if(msg[3] > 0) { msg[3] }) } { tape.punchOut } });
 		this.tapeCommand(\tape_arm, "ii", { |msg| tape.arm(msg[1..2].collect(_.asInteger)) });
 		this.tapeCommand(\tape_add, "i", { |msg| tape.add = msg[1] });
 		this.tapeCommand(\tape_track, "isf", { |msg| tape.setTrack(msg[1], msg[2].asSymbol, msg[3]) });
 		this.tapeCommand(\tape_loop, "iff", { |msg| tape.setLoop(msg[1], msg[2], msg[3]) });
 		this.tapeCommand(\tape_undo, "", { tape.undo });
 		this.tapeCommand(\tape_erase, "ii", { |msg| tape.erase(msg[1..2].collect(_.asInteger)) });
+		this.tapeCommand(\tape_lift, "iiffi", { |msg| tape.lift(msg[1..2].collect(_.asInteger), msg[3], msg[4], msg[5]) });
+		this.tapeCommand(\tape_drop, "iif", { |msg| tape.drop(msg[1..2].collect(_.asInteger), msg[3]) });
 		this.tapeCommand(\tape_rename, "s", { |msg| tape.rename(msg[1].asString) });
 	}
 
