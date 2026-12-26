@@ -43,8 +43,18 @@ Engine_FxPlayer : CroneEngine {
 		this.tapeCommand(\tape_loop, "iff", { |msg| tape.setLoop(msg[1], msg[2], msg[3]) });
 		this.tapeCommand(\tape_undo, "", { tape.undo });
 		this.tapeCommand(\tape_erase, "ii", { |msg| tape.erase(msg[1..2].collect(_.asInteger)) });
-		this.tapeCommand(\tape_lift, "iiffi", { |msg| tape.lift(msg[1..2].collect(_.asInteger), msg[3], msg[4], msg[5]) });
-		this.tapeCommand(\tape_drop, "iif", { |msg| tape.drop(msg[1..2].collect(_.asInteger), msg[3]) });
+		// a first track of -1 means all four
+		this.tapeCommand(\tape_lift, "iiffi", { |msg|
+			tape.lift(if(msg[1] < 0) { [1, 2, 3, 4] } { msg[1..2].collect(_.asInteger) }, msg[3], msg[4], msg[5]);
+		});
+		this.tapeCommand(\tape_drop, "iifi", { |msg| tape.drop(msg[1..2].collect(_.asInteger), msg[3], msg[4] > 0) });
+		this.tapeCommand(\tape_slide, "iifff", { |msg| tape.slide(msg[1..2].collect(_.asInteger), msg[3], msg[4], msg[5]) });
+		// no path calls it off
+		this.tapeCommand(\tape_mix, "sff", { |msg|
+			if(msg[1].asString.isEmpty) { tape.cancelMix; tape.stop } { tape.mixdown(msg[1].asString, msg[2], msg[3]) };
+		});
+		this.tapeCommand(\tape_chop, "if", { |msg| tape.setChop(msg[1], msg[2]) });
+		this.tapeCommand(\tape_break, "i", { |msg| tape.break = msg[1] });
 		this.tapeCommand(\tape_tone, "sf", { |msg| tape.setTone(msg[1].asSymbol, msg[2]) });
 		this.tapeCommand(\tape_colour, "s", { |msg| tape.colour = msg[1].asSymbol });
 		this.tapeCommand(\tape_speed, "f", { |msg| tape.speed = msg[1] });

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Compiles the fx classes into a scratch sclang and runs the click test and the
-# tape test, or only the ones named: test/run_sc.sh tape_test
+# tape tests, or only the ones named: test/run_sc.sh tape_test
 # Needs sclang, scsynth and a JACK server (pipewire-jack is enough, and so is
 # jackd -d dummy).
 here=$(cd "$(dirname "$0")" && pwd)
@@ -28,7 +28,7 @@ excludePaths:
 postInlineWarnings: false
 EOF
 status=0
-for t in ${@:-click_test tape_test}; do
+for t in ${@:-click_test tape_test tape_edit_test}; do
   QT_QPA_PLATFORM=offscreen timeout 120 sclang -l "$work/conf.yaml" "$here/$t.scd" || status=1
 done
 rm -rf "$work"

@@ -1248,8 +1248,8 @@ local function menu(row)
   if Tape.name then enc(3, -1) for _ = 1, 6 do enc(3, -1) end end
   tap(3)
   local opened = TapeView.deck.in_menu()
-  local order = { "load", "new", "length", "machine", "wear", "calibrate", "grid", "mode", "speed", "reverse", "starts", "level", "loop in", "loop out", "track", "copy", "erase", "rename", "delete" }
-  for _ = 1, 19 do enc(2, -1) end
+  local order = { "load", "new", "length", "machine", "wear", "calibrate", "grid", "mode", "speed", "reverse", "starts", "level", "loop in", "loop out", "track", "copy", "liftall", "merge", "erase", "savemix", "rename", "delete" }
+  for _ = 1, 22 do enc(2, -1) end
   for _, name in ipairs(order) do
     if name == row then break end
     enc(2, 1)
@@ -1451,7 +1451,7 @@ check("K3 drops it at the head, which moves to its end", engine_called("tape_dro
   and near(Tape.at, 15) and pcall(redraw))
 tap(3)
 from_sc("busy", 0) from_sc("undo", 1)
-check("and again repeats it", spans(1) == "5-25")
+check("and again repeats it, as a take of its own", spans(1) == "5-15 15-25")
 key(1, 1) tap(3) key(1, 0)
 check("undo takes back one drop", spans(1) == "5-15")
 params:set("fxh_tape_loop_start", 8) params:set("fxh_tape_loop_end", 10) params:set("fxh_tape_loop", 2)
@@ -1470,8 +1470,156 @@ check("a copy leaves the tape alone", #Tape.clip.spans == 2 and spans(2) == "59-
 params:set("fxh_tape_target", 1)
 Tape.drop()
 check("a stereo clip needs a pair", Tape.note:find("stereo") ~= nil)
+
+-- slide, split and join, on the same step of E3
+local function hold(f) key(1, 1) f() key(1, 0) end
+local function done() from_sc("busy", 0) from_sc("undo", 1) end
+params:set("fxh_tape_loop", 1)
+Tape.spans = { { { 10, 20 }, { 30, 40 } }, { { 12, 22 } }, {}, {} }
+Tape.at = 15
+engine_calls = {}
+hold(function() tap(2) end)
+check("K1 + K2 splits the take under the head", spans(1) == "10-15 15-20 30-40" and Tape.note == "split" and pcall(redraw))
+check("and only there: nothing is sent, the loop stays off", #engine_calls == 0 and params:get("fxh_tape_loop") == 1)
+check("the head on a split lifts what follows", near(select(1, Tape.selection()), 15) and near(select(2, Tape.selection()), 20))
+check("the split is kept with the tape", #tab.load(_path.audio .. "fx/tapes/" .. Tape.name .. "/tape.lua").spans[1] == 3)
+hold(function() tap(2) end)
+check("again on the split joins", spans(1) == "10-20 30-40" and Tape.note == "joined")
+Tape.at = 25
+hold(function() tap(2) end)
+check("so do two takes with the head between them", spans(1) == "10-40")
+Tape.at = 50
+hold(function() tap(2) end)
+check("with nothing around there is nothing to do", spans(1) == "10-40" and Tape.note:find("nothing") ~= nil)
+params:set("fxh_tape_grid", 1)
+
+Tape.spans[1] = { { 10, 15 }, { 15, 20 }, { 30, 40 } }
+Tape.at = 16
+key(1, 1)
+enc(2, 1) enc(2, 5)
+check("K1 + E2 slides a take, at first only to look at", near(Tape.sliding.by, 0.51) and near(Tape.at, 16.51) and #engine_calls == 0
+  and spans(1) == "10-15 15-20 30-40" and pcall(redraw))
+key(1, 0)
+check("letting go of K1 puts it down", engine_called("tape_slide", 1) and near(engine_calls[1][4], 15) and near(engine_calls[1][5], 20)
+  and near(engine_calls[1][6], 15.51) and spans(1) == "10-15 15.51-20.51 30-40" and not Tape.sliding)
+done()
+hold(function() tap(3) end)
+check("undo puts it back", spans(1) == "10-15 15-20 30-40")
+hold(function() for _ = 1, 30 do enc(2, 9) end end) done()
+check("it stops at the next take", spans(1) == "10-15 25-30 30-40")
+Tape.at = 27
+hold(function() for _ = 1, 60 do enc(2, -9) end end) done()
+check("and at the one before", spans(1) == "10-15 15-20 30-40")
+engine_calls = {}
+hold(function() enc(2, 1) enc(2, -1) end)
+check("back where it was, nothing is written", not engine_called("tape_slide"))
+params:set("fxh_tape_target", 5)
+Tape.at = 13
+hold(function() enc(2, 9) end) done()
+check("a pair slides with all that overlaps on it", spans(1) == "10.9-15.9 15.9-20.9 30-40" and spans(2) == "12.9-22.9")
+params:set("fxh_tape_grid", 3) params:set("fxh_tape_tempo", 60)
+params:set("fxh_tape_target", 1)
+Tape.spans[1] = { { 10.2, 14 } }
+Tape.at = 11
+hold(function() enc(2, 1) end) done()
+check("with a grid its start goes from line to line", spans(1) == "11-14.8")
+params:set("fxh_tape_grid", 1) params:set("fxh_tape_tempo", 90)
+
+-- the loop moves along
+params:set("fxh_tape_loop_start", 10) params:set("fxh_tape_loop_end", 14)
+Tape.at = 11
+hold(function() enc(3, 1) end)
+check("K1 + E3 moves the loop on by its length, and the head with it", near(params:get("fxh_tape_loop_start"), 14)
+  and near(params:get("fxh_tape_loop_end"), 18) and near(Tape.at, 15))
+hold(function() for _ = 1, 9 do enc(3, -1) end end)
+check("not off the tape", near(params:get("fxh_tape_loop_start"), 2) and near(params:get("fxh_tape_loop_end"), 6))
+
+-- all tracks, and merged
+Tape.spans = { { { 10, 14 } }, { { 12, 16 } }, {}, { { 30, 31 } } }
+Tape.at = 13
+engine_calls = {}
+Tape.lift(false, true)
+check("lift all takes what is under the head on every track", engine_called("tape_lift", -1) and near(Tape.clip.length, 6)
+  and spans(1) == "" and spans(2) == "" and spans(4) == "30-31")
+done()
+Tape.at = 40
+tap(3) done()
+check("K3 puts all of it back on all tracks", spans(1) == "40-44" and spans(2) == "42-46" and spans(4) == "30-31" and pcall(redraw))
+params:set("fxh_tape_target", 4)
+Tape.at = 50
+engine_calls = {}
+Tape.drop(true) done()
+check("merge drop puts it on the chosen track", engine_calls[1][1] == "tape_drop" and engine_calls[1][2] == 4 and engine_calls[1][5] == 1
+  and spans(4) == "30-31 50-56" and spans(1) == "40-44")
+params:set("fxh_tape_target", 1)
+
+-- the mix as a file
+Tape.spans = { { { 5, 9 } }, { { 12, 16 } }, { { 1, 2 } }, { { 3, 20 } } }
+params:set("fxh_tape_mute_3", 1) params:set("fxh_tape_return_4", 1)
+engine_calls = {}
+Tape.save_mix_file()
+local mix_path = _path.audio .. "fx/mixes/" .. Tape.name .. " 1.wav"
+check("a mix goes from the first take that is heard to the end of the last", engine_called("tape_mix", mix_path)
+  and near(engine_calls[1][3], 5) and near(engine_calls[1][4], 16) and Tape.mixing)
+from_sc("mixing", 1) from_sc("playing", 1)
+engine_calls = {}
+Tape.record(true) Tape.locate(3) Tape.lift() Tape.undo() params:set("fxh_tape_speed", 50) params:set("fxh_tape_loop", 2)
+check("nothing gets in its way", #engine_calls == 0 and Tape.note ~= nil and pcall(redraw))
+from_sc("playing", 0) from_sc("mixed", mix_path) from_sc("mixing", 0)
+check("it says what it is called, and catches up", Tape.note == "saved " .. Tape.name .. " 1.wav" and engine_called("tape_speed", 0.5) and engine_called("tape_loop"))
+params:set("fxh_tape_speed", 100)
+os.execute('touch "' .. mix_path .. '"')
+engine_calls = {}
+Tape.save_mix_file()
+check("the next one has a name of its own, and with the loop on it is the loop", engine_called("tape_mix", (mix_path:gsub("1%.wav", "2.wav")))
+  and near(engine_calls[1][3], params:get("fxh_tape_loop_start")) and near(engine_calls[1][4], params:get("fxh_tape_loop_end")))
+from_sc("mixing", 1) from_sc("playing", 1)
+now_s = now_s + 5
+enc(3, -1)
+engine_calls = {}
+tap(2)
+check("K2 calls it off", engine_called("tape_mix", ""))
+from_sc("playing", 0) from_sc("mixing", 0)
+now_s = now_s + 5
+for _ = 1, 8 do enc(3, 1) end
+Tape.spans = {}
+for i = 1, 4 do Tape.spans[i] = {} end
+params:set("fxh_tape_loop", 1)
+Tape.save_mix_file()
+check("a blank tape has no mix", not Tape.mixing and Tape.note:find("nothing") ~= nil)
+params:set("fxh_tape_mute_3", 0) params:set("fxh_tape_return_4", 3)
+Tape.spans = { {}, {}, {}, { { 50, 56 } } }
+Tape.note = nil
+
+-- K2 held
+now_s = now_s + 5
+enc(3, -1)
+clocks = {}
+Tape.at = 0
+key(2, 1) from_sc("playing", 1)
+engine_calls = {}
+run_clocks() run_clocks()
+check("held at the start of the tape K2 goes to the end of the last take", engine_called("tape_stop"))
+from_sc("playing", 0) key(2, 0)
+check("and stays there", near(Tape.at, 56))
+key(2, 1) from_sc("playing", 1)
+run_clocks() run_clocks() key(2, 0)
+check("held anywhere else it goes to the start", near(Tape.at, 0))
+from_sc("playing", 0)
+now_s = now_s + 5
+for _ = 1, 8 do enc(3, 1) end
+
+-- takes that follow each other stay apart
+Tape.spans[1] = { { 10, 20 } }
+from_sc("playing", 1) from_sc("recording", 1, 20) from_sc("pos", 22, 0, 0, 0, 0) from_sc("pos", 24, 0, 0, 0, 0)
+from_sc("recording", 0) from_sc("punched", 24.1)
+check("a take right after another is one of its own", spans(1) == "10-20 20-24.1")
+from_sc("recording", 1, 19) from_sc("pos", 21, 0, 0, 0, 0) from_sc("recording", 0) from_sc("punched", 21)
+check("one over both joins them", spans(1) == "10-24.1")
+from_sc("playing", 0)
+
 -- as before for what follows
-Tape.spans[1], Tape.spans[2] = { { 30, 40 } }, {}
+Tape.spans = { { { 30, 40 } }, {}, {}, {} }
 params:set("fxh_tape_loop_start", 30) params:set("fxh_tape_loop_end", 40)
 for _ = 1, 2 do enc(3, -1) end
 
@@ -1523,11 +1671,15 @@ Tape.spans = { {}, {}, {}, {} }
 from_sc("playing", 1) from_sc("recording", 1, 30) from_sc("pos", 28, 0, 0, 0, 0)
 engine_calls = {}
 params:set("fxh_tape_speed", 50)
-check("a take keeps its speed", not engine_called("tape_speed"))
+check("the speed changes during a take", engine_called("tape_speed", -0.5))
+engine_calls = {}
+params:set("fxh_tape_reverse", 1)
+check("but the tape does not turn round in it", not engine_called("tape_speed") and Tape.speed_waits())
 local target_track = Tape.target()[1]
 from_sc("recording", 0) from_sc("punched", 27.9)
 check("a take backwards is drawn backwards", spans(target_track) == "27.9-30")
-check("and the speed changes after it", engine_called("tape_speed", -0.5))
+check("it turns after the take", engine_called("tape_speed", 0.5))
+params:set("fxh_tape_reverse", 2)
 local loop_was = { params:get("fxh_tape_loop_start"), params:get("fxh_tape_loop_end") }
 params:set("fxh_tape_loop_start", 10) params:set("fxh_tape_loop_end", 20) params:set("fxh_tape_loop", 2)
 Tape.spans = { {}, {}, {}, {} }
@@ -1685,6 +1837,20 @@ for _, name in ipairs({ 2, 3, 5, 4 }) do
 end
 
 -- TRACKS
+enc(1, 1)
+engine_calls = {}
+key(1, 1) key(2, 1)
+check("on TRACKS K1 + K2 is break while it is held", engine_called("tape_break", 1) and params:get("fxh_tape_break") == 1 and pcall(redraw))
+key(1, 0) key(2, 0)
+check("also when K1 goes up first", engine_calls[#engine_calls][1] == "tape_break" and engine_calls[#engine_calls][2] == 0)
+engine_calls = {}
+key(1, 1) key(3, 1)
+check("K1 + K3 is chop", engine_called("tape_chop", 1) and near(engine_calls[1][3], 60 / params:get("fxh_tape_tempo") / 4))
+enc(2, 1)
+check("and K1 + E2 its size", near(engine_calls[#engine_calls][3], 60 / params:get("fxh_tape_tempo") / 8) and engine_calls[#engine_calls][2] == 1 and pcall(redraw))
+enc(2, -1)
+enc(1, -1) key(3, 0) key(1, 0)
+check("it ends with the key, on another page too", params:get("fxh_tape_chop") == 0 and engine_calls[#engine_calls][2] == 0)
 enc(1, 1)
 enc(2, 1)
 key(2, 1) key(2, 1)

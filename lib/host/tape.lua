@@ -15,6 +15,8 @@ local TRACKS = 4
 local LENGTHS = { 60, 180, 349 } -- seconds; SC counts samples up to 5:49
 local TARGETS = { { 1 }, { 2 }, { 3 }, { 4 }, { 1, 2 }, { 3, 4 } }
 local TARGET_NAMES = { "1", "2", "3", "4", "1+2", "3+4" }
+local ALL = { 1, 2, 3, 4 }
+local CHOPS = { 1, 1 / 2, 1 / 4, 1 / 8 } -- in beats
 local RETURNS = { "off", "rack", "direct" }
 local RESERVE = 100 * 1024 -- KB of memory a tape must leave free
 
@@ -26,12 +28,14 @@ local Tape = {
   playing = false,
   recording = false,
   waiting = false, -- armed: the take starts with the first sound
+  mixing = false,  -- the mix is being saved
   busy = false,    -- SC is writing files
   can_undo = false,
   level = { 0, 0, 0, 0 },  -- what each track plays
   input = { 0, 0, 0 },     -- what a take would hold: left, right, their mean
   clip = nil,      -- what was lifted: { length, spans = one list per track }
   spans = { {}, {}, {}, {} }, -- per track, the recorded parts: { from, to }
+  sliding = nil,   -- a take on its way: { tracks, from, to, by }, see Tape.slide
   muted = {},      -- track -> true
   note = nil,      -- a message on the page until the next input
   choosing = false, -- a list has the screen
@@ -44,6 +48,8 @@ local backwards = false -- the running take goes backwards
 local take_from = nil  -- where the last take began, until a stop has returned there
 local returning = false -- the stop that was asked for goes back to it
 local before = nil     -- spans of the last take's tracks before it, for undo
+local taken = {}       -- what the running take covers so far
+local stop_at = nil    -- where the tape goes once it has stopped
 local take_at = nil    -- how far the running take has been drawn
 local seek_clock = nil
 local doomed = nil     -- a tape to delete once SC has let go of it
@@ -127,6 +133,28 @@ local function add_span(list, from, to)
   return out
 end
 
+-- Lay a part over a list as a take of its own: it joins what it overlaps, but
+-- not what it only touches. So takes that follow each other stay apart, and a
+-- split stays one.
+local function lay_span(list, from, to)
+  local hair = 0.001
+  local out = {}
+  for _, s in ipairs(list) do
+    if s[2] <= from + hair then
+      from = math.max(from, s[2])
+      table.insert(out, s)
+    elseif s[1] >= to - hair then
+      to = math.min(to, s[1])
+      table.insert(out, s)
+    else
+      from, to = math.min(from, s[1]), math.max(to, s[2])
+    end
+  end
+  if to > from then table.insert(out, { from, to }) end
+  table.sort(out, function(a, b) return a[1] < b[1] end)
+  return out
+end
+
 -- the list without what lies between from and to
 local function cut_span(list, from, to)
   local out = {}
@@ -147,7 +175,7 @@ end
 local function extend_take(to)
   if not take_at then return end
   local function add(a, b)
-    for i in pairs(before) do Tape.spans[i] = add_span(Tape.spans[i], a, b) end
+    taken = add_span(taken, a, b)
   end
   if backwards and to > take_at then -- round the loop
     add(params:get("fxh_tape_loop_start"), take_at)
@@ -159,6 +187,10 @@ local function extend_take(to)
     add(params:get("fxh_tape_loop_start"), to)
   else
     add(take_at, to)
+  end
+  for i, spans in pairs(before) do
+    for _, s in ipairs(taken) do spans = lay_span(spans, s[1], s[2]) end
+    Tape.spans[i] = spans
   end
   take_at = to
 end
@@ -212,7 +244,7 @@ function Tape.reset_calibration()
 end
 
 local function send_loop()
-  if loading then return end
+  if loading or Tape.mixing then return end
   engine.tape_loop(params:get("fxh_tape_loop") - 1, params:get("fxh_tape_loop_start"), params:get("fxh_tape_loop_end"))
 end
 
@@ -283,11 +315,16 @@ function Tape.bars(width)
   return out
 end
 
+local function send_chop()
+  engine.tape_chop(params:get("fxh_tape_chop"), CHOPS[params:get("fxh_tape_chop_size")] * beat())
+end
+
 -- With a grid, norns runs at the tape's tempo, and with it the effects that
 -- follow the tempo. Not against a clock from elsewhere.
 local function send_tempo()
   if loading then return end
   engine.tape_tempo(params:get("fxh_tape_tempo"), params:get("fxh_tape_bar"))
+  send_chop()
   if Tape.has_grid() and exists("clock_tempo") and params:string("clock_source") == "internal" then
     params:set("clock_tempo", params:get("fxh_tape_tempo"))
   end
@@ -342,7 +379,7 @@ function Tape.open(name)
   Tape.name, Tape.length = name, t.length
   Tape.at, Tape.ready, Tape.can_undo = 0, false, false
   before, take_at, ending = nil, nil, nil
-  take_from, returning = nil, false
+  take_from, returning, stop_at, Tape.sliding = nil, false, nil, nil
   for i = 1, TRACKS do
     -- a tape from before the parts were kept: all of a track that has a file
     local whole = util.file_exists(dir_of(name) .. i .. ".wav") and { { 0, t.length } } or {}
@@ -418,9 +455,14 @@ function Tape.speed()
   return params:get("fxh_tape_speed") / 100 * (params:get("fxh_tape_reverse") == 2 and -1 or 1)
 end
 
--- a take keeps its speed; a change made meanwhile is sent when it ends
+--- Would this speed have to wait until the take is over? A take can change its
+-- speed but not its direction, and one that has not begun yet neither.
+function Tape.speed_waits()
+  return Tape.waiting or Tape.mixing or Tape.recording and (Tape.speed() < 0) ~= ((sent.speed or 1) < 0)
+end
+
 local function send_speed()
-  if Tape.recording or Tape.waiting then return end
+  if Tape.speed_waits() then return end
   local speed = Tape.speed()
   if sent.speed ~= speed then
     engine.tape_speed(speed)
@@ -460,7 +502,14 @@ function Tape.stop()
   engine.tape_stop()
 end
 
-function Tape.toggle() if Tape.playing then Tape.stop() else Tape.play() end end
+function Tape.toggle()
+  if Tape.mixing then
+    engine.tape_mix("", 0, 0)
+    Tape.note = "mix not saved"
+    return
+  end
+  if Tape.playing then Tape.stop() else Tape.play() end
+end
 
 -- the grid a take on a running tape begins and ends on, or nil
 local function punch_grid()
@@ -478,6 +527,11 @@ function Tape.record(on)
     return
   end
   if not ready_to_start() then return end
+  if Tape.mixing then
+    Tape.note = "saving the mix"
+    show()
+    return
+  end
   local target = Tape.target()
   -- a stereo take is heard as it was recorded
   if #target == 2 then
@@ -499,7 +553,7 @@ end
 --- Go to a position. While the tape plays SC is asked once the encoder has
 -- rested a moment, and a running take is left alone: a jump would end it.
 function Tape.locate(seconds)
-  if not Tape.name or Tape.recording then return end
+  if not Tape.name or Tape.recording or Tape.mixing then return end
   -- a tape that stands waiting would start from the old place
   if Tape.waiting and not Tape.playing then Tape.record(false) end
   take_from = nil
@@ -513,8 +567,25 @@ function Tape.locate(seconds)
   end)
 end
 
+--- Go to the end of the last take on the tape, and stop there.
+function Tape.to_end()
+  if not Tape.name or Tape.recording or Tape.mixing then return end
+  local last = 0
+  for i = 1, TRACKS do
+    for _, s in ipairs(Tape.spans[i]) do last = math.max(last, s[2]) end
+  end
+  if last == 0 then return end
+  if grid() then last = line(last - 0.03, 1) end
+  if Tape.playing then
+    stop_at = last
+    engine.tape_stop()
+  else
+    Tape.locate(last)
+  end
+end
+
 function Tape.undo()
-  if Tape.recording or Tape.busy or not Tape.can_undo then
+  if Tape.recording or Tape.busy or Tape.mixing or not Tape.can_undo then
     Tape.note = "nothing to undo"
     return
   end
@@ -527,8 +598,8 @@ end
 --- Blank the tracks that are set to be recorded. Undo brings them back.
 function Tape.erase()
   if not loaded() then return end
-  if Tape.recording or Tape.busy then
-    Tape.note = "still recording"
+  if Tape.recording or Tape.busy or Tape.mixing then
+    Tape.note = Tape.mixing and "saving the mix" or "still recording"
     return
   end
   local target = Tape.target()
@@ -538,17 +609,13 @@ function Tape.erase()
   Tape.note = "erased " .. params:string("fxh_tape_target")
 end
 
---- What lift would take, in seconds: the loop while it is on, otherwise the
--- recorded part under the head on the chosen tracks. Nil if there is none.
-function Tape.selection()
-  if not Tape.name then return end
-  if params:get("fxh_tape_loop") == 2 then
-    return params:get("fxh_tape_loop_start"), math.min(params:get("fxh_tape_loop_end"), Tape.length)
-  end
+-- the take under the head on these tracks, or nil; of a pair, both sides
+local function take_here(tracks)
   local from, to
-  for _, i in ipairs(Tape.target()) do
+  local at = Tape.at + 0.0005 -- a place on a split belongs to what follows it
+  for _, i in ipairs(tracks) do
     for _, s in ipairs(Tape.spans[i]) do
-      if Tape.at >= s[1] and Tape.at < s[2] then
+      if at >= s[1] and at < s[2] then
         from, to = math.min(from or s[1], s[1]), math.max(to or s[2], s[2])
       end
     end
@@ -556,20 +623,32 @@ function Tape.selection()
   return from, to
 end
 
+--- What lift would take, in seconds: the loop while it is on, otherwise the
+-- take under the head on the chosen tracks, or on those given. Nil if there is
+-- none.
+function Tape.selection(tracks)
+  if not Tape.name then return end
+  if params:get("fxh_tape_loop") == 2 then
+    return params:get("fxh_tape_loop_start"), math.min(params:get("fxh_tape_loop_end"), Tape.length)
+  end
+  return take_here(tracks or Tape.target())
+end
+
 local function can_edit()
   if not loaded() then return false end
-  if Tape.recording or Tape.busy then
-    Tape.note = Tape.busy and "still saving" or "still recording"
+  if Tape.recording or Tape.busy or Tape.mixing then
+    Tape.note = Tape.mixing and "saving the mix" or Tape.busy and "still saving" or "still recording"
     return false
   end
   return true
 end
 
---- Take the selection into the clip; unless it is a copy, off the tape.
-function Tape.lift(copy)
+--- Take the selection into the clip; unless it is a copy, off the tape. With
+-- all, from every track.
+function Tape.lift(copy, all)
   if not can_edit() then return end
-  local from, to = Tape.selection()
-  local target = Tape.target()
+  local target = all and ALL or Tape.target()
+  local from, to = Tape.selection(target)
   if not from then
     Tape.note = "no recording at the head"
     return
@@ -577,7 +656,7 @@ function Tape.lift(copy)
     Tape.note = "not enough memory"
     return
   end
-  local clip = { length = to - from, spans = {} }
+  local clip = { length = to - from, spans = {}, tracks = target }
   for k, i in ipairs(target) do
     clip.spans[k] = {}
     for _, s in ipairs(Tape.spans[i]) do
@@ -591,21 +670,29 @@ function Tape.lift(copy)
     for _, i in ipairs(target) do Tape.spans[i] = cut_span(Tape.spans[i], from, to) end
   end
   Tape.busy = true
-  engine.tape_lift(target[1], target[2] or 0, from, to, copy and 0 or 1)
-  Tape.note = copy and "copied" or "lifted"
+  engine.tape_lift(all and -1 or target[1], target[2] or 0, from, to, copy and 0 or 1)
+  Tape.note = (copy and "copied" or "lifted") .. (all and " all tracks" or "")
 end
 
 --- Put the clip where the tape is. A stopped tape moves to its end, so that
 -- dropping again repeats it: with a grid, to the first line after it, so that
--- a take which ended a little early or late repeats in time.
-function Tape.drop()
+-- a take which ended a little early or late repeats in time. A clip of all
+-- tracks goes back to all of them; with merge, any clip is mixed onto the
+-- chosen ones.
+function Tape.drop(merge)
   if not can_edit() then return end
   local clip, target = Tape.clip, Tape.target()
   if not clip then
     Tape.note = "nothing lifted yet"
     return
-  elseif #clip.spans > #target then
+  end
+  merge = merge and #clip.spans > #target
+  if not merge and #clip.spans == TRACKS then target = ALL end
+  if not merge and #clip.spans > #target then
     Tape.note = "clip is stereo: 1+2, 3+4"
+    return
+  elseif merge and not fits(clip.length, #target) then
+    Tape.note = "not enough memory"
     return
   end
   local at = math.min(snap(Tape.at), Tape.length - 0.01)
@@ -613,14 +700,151 @@ function Tape.drop()
   keep_spans(target)
   for k, i in ipairs(target) do
     local list = cut_span(Tape.spans[i], at, to)
-    for _, s in ipairs(clip.spans[k] or clip.spans[1]) do
-      list = add_span(list, at + s[1], math.min(at + s[2], to))
+    local parts = clip.spans[k] or clip.spans[1]
+    if merge then
+      parts = {}
+      for n, spans in ipairs(clip.spans) do
+        for _, s in ipairs(Tape.muted[clip.tracks[n]] and {} or spans) do parts = lay_span(parts, s[1], s[2]) end
+      end
     end
+    for _, s in ipairs(parts) do list = lay_span(list, at + s[1], math.min(at + s[2], to)) end
     Tape.spans[i] = list
   end
   Tape.busy = true
-  engine.tape_drop(target[1], target[2] or 0, at)
+  engine.tape_drop(target[1], target[2] or 0, at, merge and 1 or 0)
+  if merge then Tape.note = "merged onto " .. params:string("fxh_tape_target") end
   if not Tape.playing then Tape.locate(grid() and line(to - 0.03, 1) or to) end
+end
+
+-- The takes around a place on a track: the one it is in, or else the last one
+-- before it and the first one after it, as places in the list.
+local function around(list, at)
+  local prev, next
+  for k, s in ipairs(list) do
+    if at > s[1] + 0.002 and at < s[2] - 0.002 then return k end
+    if s[2] <= at + 0.002 then prev = k elseif not next then next = k end
+  end
+  return nil, prev, next
+end
+
+--- What Tape.split would do where the tape is: "split" a take, "join" the two
+-- on either side, or nil.
+function Tape.split_action()
+  if not Tape.name then return end
+  local at, join = snap(Tape.at), nil
+  for _, i in ipairs(Tape.target()) do
+    local inside, prev, next = around(Tape.spans[i], at)
+    if inside then return "split" end
+    if prev and next then join = "join" end
+  end
+  return join
+end
+
+--- Split the take under the head in two, or join the takes on either side of
+-- it. This changes what lift and slide take for one piece, not the sound.
+function Tape.split()
+  if not can_edit() then return end
+  local action, at = Tape.split_action(), snap(Tape.at)
+  if not action then
+    Tape.note = "nothing to split or join"
+    return
+  end
+  for _, i in ipairs(Tape.target()) do
+    local list = { table.unpack(Tape.spans[i]) } -- undo may hold the old one
+    local inside, prev, next = around(list, at)
+    if action == "split" and inside then
+      local s = list[inside]
+      list[inside] = { s[1], at }
+      table.insert(list, inside + 1, { at, s[2] })
+    elseif action == "join" and prev and next then
+      list[prev] = { list[prev][1], list[next][2] }
+      table.remove(list, next)
+    end
+    Tape.spans[i] = list
+  end
+  Tape.save_mix()
+  Tape.note = action == "split" and "split" or "joined"
+end
+
+--- Move the take under the head by n clicks, as far as its neighbours. Only the
+-- picture moves until Tape.slide_done: each move is written to disk.
+function Tape.slide(n)
+  local s = Tape.sliding
+  if not s then
+    if not can_edit() then return end
+    local tracks = Tape.target()
+    local from, to = take_here(tracks)
+    if not from then
+      Tape.note = "no recording at the head"
+      return
+    end
+    -- the takes on both tracks of a pair can overlap: they go together
+    local lo, hi, grown
+    repeat
+      lo, hi, grown = 0, Tape.length, false
+      for _, i in ipairs(tracks) do
+        for _, x in ipairs(Tape.spans[i]) do
+          if x[2] <= from + 0.0005 then lo = math.max(lo, x[2])
+          elseif x[1] >= to - 0.0005 then hi = math.min(hi, x[1])
+          elseif x[1] < from or x[2] > to then
+            from, to, grown = math.min(from, x[1]), math.max(to, x[2]), true
+          end
+        end
+      end
+    until not grown
+    s = { tracks = tracks, from = from, to = to, by = 0, lo = lo - from, hi = hi - to }
+    Tape.sliding = s
+  end
+  local by = util.clamp(Tape.step(s.from + s.by, n, 0.01, 0.1) - s.from, s.lo, s.hi)
+  -- a stopped tape goes along, so that the take stays under the head
+  if not Tape.playing then Tape.at = util.clamp(Tape.at + by - s.by, 0, Tape.length - 0.01) end
+  s.by = by
+end
+
+--- Where a recorded part of a track is shown while it slides.
+function Tape.slid(i, span)
+  local s = Tape.sliding
+  if s and tab.contains(s.tracks, i) and span[1] >= s.from - 0.0005 and span[2] <= s.to + 0.0005 then return s.by end
+  return 0
+end
+
+--- Put the take that slides where it is now.
+function Tape.slide_done()
+  local s = Tape.sliding
+  if not s then return end
+  if math.abs(s.by) < 0.001 or not can_edit() then
+    Tape.sliding = nil
+    return
+  end
+  keep_spans(s.tracks)
+  for _, i in ipairs(s.tracks) do
+    local list = {}
+    for k, x in ipairs(Tape.spans[i]) do
+      local by = Tape.slid(i, x)
+      list[k] = { x[1] + by, x[2] + by }
+    end
+    Tape.spans[i] = list
+  end
+  Tape.sliding = nil
+  Tape.busy = true
+  engine.tape_slide(s.tracks[1], s.tracks[2] or 0, s.from, s.to, s.from + s.by)
+end
+
+--- Move the loop along the tape by its own length, forwards or back. While the
+-- tape plays it goes on at the same place within the loop.
+function Tape.shift_loop(n)
+  if not Tape.name then return end
+  if Tape.recording or Tape.waiting or Tape.mixing then
+    Tape.note = Tape.mixing and "saving the mix" or "still recording"
+    return
+  end
+  local from, to = params:get("fxh_tape_loop_start"), params:get("fxh_tape_loop_end")
+  local by = n * (to - from)
+  if from + by < -0.001 or to + by > Tape.length + 0.001 then return end
+  params:set("fxh_tape_loop_start", math.max(0, from + by), true)
+  params:set("fxh_tape_loop_end", math.min(Tape.length, to + by), true)
+  send_loop()
+  if not Tape.playing and Tape.at >= from - 0.001 and Tape.at < to then Tape.locate(Tape.at + by) end
 end
 
 --- Move a loop point by n clicks of an encoder; the two keep a little apart.
@@ -650,6 +874,33 @@ function Tape.loop_here(point)
   end
 end
 
+--- Play the tape and save what is heard to dust/audio/fx/mixes: the loop if it
+-- is on, otherwise from the first take that is heard to the end of the last.
+function Tape.save_mix_file()
+  if not can_edit() then return end
+  if Tape.waiting then Tape.record(false) end
+  local from, to
+  if params:get("fxh_tape_loop") == 2 then
+    from, to = Tape.selection()
+  else
+    for i = 1, TRACKS do
+      if not Tape.muted[i] and params:get("fxh_tape_return_" .. i) > 1 then
+        for _, s in ipairs(Tape.spans[i]) do from, to = math.min(from or s[1], s[1]), math.max(to or 0, s[2]) end
+      end
+    end
+  end
+  if not from then
+    Tape.note = "nothing to hear on the tape"
+    return
+  end
+  local dir = _path.audio .. "fx/mixes/"
+  _norns.execute('mkdir -p "' .. dir .. '"')
+  local n = 1
+  while util.file_exists(dir .. Tape.name .. " " .. n .. ".wav") do n = n + 1 end
+  Tape.mixing = true
+  engine.tape_mix(dir .. Tape.name .. " " .. n .. ".wav", from, to)
+end
+
 -- what SC reports: /fx/tape/<event>
 local events = {
   pos = function(a)
@@ -666,7 +917,8 @@ local events = {
     if not Tape.playing then
       Tape.level = { 0, 0, 0, 0 }
       if returning and take_from then Tape.at = take_from end
-      take_from, returning = nil, false
+      if stop_at then Tape.at = stop_at end
+      take_from, returning, stop_at = nil, false, nil
     end
     show()
   end,
@@ -674,6 +926,8 @@ local events = {
     Tape.recording = a[1] == 1
     if Tape.recording then
       keep_spans(Tape.target())
+      taken = {}
+      Tape.sliding = nil
       take_at, ending = tonumber(a[2]) or Tape.at, nil
       if Tape.punching then take_at = on_line(take_at) end
       take_from, backwards = take_at, (sent.speed or 1) < 0
@@ -706,6 +960,14 @@ local events = {
     show()
   end,
   busy = function(a) Tape.busy = a[1] == 1 end,
+  mixing = function(a)
+    Tape.mixing = a[1] == 1
+    if not Tape.mixing and Tape.ready then -- what was held back
+      send_loop()
+      send_speed()
+    end
+  end,
+  mixed = function(a) Tape.note = "saved " .. (tostring(a[1]):match("([^/]+)$") or "mix") end,
   undo = function(a)
     Tape.can_undo = a[1] == 1
     if Tape.can_undo then Tape.save_mix() end
@@ -810,7 +1072,7 @@ end
 function Tape.add_params()
   local seconds = controlspec.new(0, LENGTHS[#LENGTHS], 'lin', 0, 0, "s", 0.1 / LENGTHS[#LENGTHS])
   local function seconds_text(p) return string.format("%.2f s", p:get()) end
-  params:add_group("fxh_tape", "tape", 34 + #Machines.calibration + TRACKS * 4)
+  params:add_group("fxh_tape", "tape", 37 + #Machines.calibration + TRACKS * 4)
   trigger("fxh_tape_choose", "load tape...", Tape.choose)
   trigger("fxh_tape_new", "new tape...", Tape.ask_new)
   params:add_option("fxh_tape_length", "new tape length", { "1 min", "3 min", "5:49" }, 2)
@@ -851,6 +1113,15 @@ function Tape.add_params()
   params:add_control("fxh_tape_click_level", "click level", controlspec.new(-40, 0, 'lin', 1, -12, "dB", 1 / 40))
   params:set_action("fxh_tape_click", send_click)
   params:set_action("fxh_tape_click_level", send_click)
+  -- held: on for as long as the button is down
+  for _, x in ipairs({ { "chop", send_chop }, { "break", function(v) engine.tape_break(v) end } }) do
+    local id = "fxh_tape_" .. x[1]
+    params:add_binary(id, x[1] .. " (hold)", "momentary", 0)
+    params:set_save(id, false)
+    params:set_action(id, x[2])
+  end
+  params:add_option("fxh_tape_chop_size", "chop size", { "1 beat", "1/2 beat", "1/4 beat", "1/8 beat" }, 3)
+  params:set_action("fxh_tape_chop_size", send_chop)
   params:add_option("fxh_tape_loop", "loop", { "off", "on" }, 1)
   params:add_control("fxh_tape_loop_start", "loop start", seconds, seconds_text)
   params:add_control("fxh_tape_loop_end", "loop end", seconds, seconds_text)
@@ -921,12 +1192,13 @@ function Tape.reset()
   if seek_clock then clock.cancel(seek_clock) end
   seek_clock, doomed, before, take_at, ending = nil, nil, nil, nil, nil
   take_from, returning, backwards = nil, false, false
+  stop_at, taken, Tape.sliding = nil, {}, nil
   Tape.spans, Tape.muted, Tape.clip = { {}, {}, {}, {} }, {}, nil
   sent = {}
   for name in pairs(events) do Meter.handle("/fx/tape/" .. name, nil) end
   Tape.name, Tape.length, Tape.at, Tape.note = nil, 0, 0, nil
   Tape.ready, Tape.playing, Tape.recording = false, false, false
-  Tape.busy, Tape.can_undo, Tape.choosing, Tape.waiting = false, false, false, false
+  Tape.busy, Tape.can_undo, Tape.choosing, Tape.waiting, Tape.mixing = false, false, false, false, false
   Tape.counting, Tape.punching, Tape.closing, on_time = false, false, false, false
   Tape.level, Tape.input = { 0, 0, 0, 0 }, { 0, 0, 0 }
   Tape.redraw = function() end

@@ -272,11 +272,11 @@ again), through the **rack** like any other source, or not at all (**off**).
 | E2 | move along the tape |
 | E3 | the track or pair to record; one step before track 1 is the tape itself |
 | K2 | play / stop; the stop after a take goes back to where it began |
-| K2 held | go to the start of the tape |
+| K2 held | go to the start of the tape; from there, to the end of the last take |
 | K3 | record on / off; on the tape, its menu |
-| E3 one step past 3+4 | edit: K2 lifts, K3 drops |
+| E3 one step past 3+4 | edit: K2 lifts, K3 drops, K1 + K2 splits or joins, K1 + E2 slides a take, K1 + E3 moves the loop along |
 | K1 + E1 | speed, through slow into backwards |
-| K1 + E2, K1 + E3 | loop start, loop end |
+| K1 + E2, K1 + E3 | loop start, loop end (not in edit) |
 | K1 + K2 | loop on / off |
 | K1 + K3 | undo the last take; again to redo it |
 
@@ -295,7 +295,9 @@ puts a loop point where the tape is.
 ![The machines while recording: studio, vintage, cassette and minidisc](docs/img/fx-machines.png)
 
 **TRACKS** is the tape's mixer and works like MIX: E2 track, E3 level, K1 + E3
-pan, K2 where the track plays (direct, off, rack), K3 mute.
+pan, K2 where the track plays (direct, off, rack), K3 mute. Hold K1 + K2 to silence
+the tape (break) or K1 + K3 to repeat a short piece of it (chop); K1 + E2 sets how
+long that piece is. The tape runs on underneath, so it comes back in time.
 
 ![TRACKS: a strip per track, the fourth one muted](docs/img/fx-tracks.png)
 
@@ -310,6 +312,9 @@ pan, K2 where the track plays (direct, off, rack), K3 mute.
   off the chosen tracks. Drop puts it where the tape is, on any track or pair,
   or on another tape; dropping again repeats it. The menu can also copy
   without lifting. Undo takes back a lift or a drop.
+- Split cuts a take in two, so that you can lift or slide each part on its own.
+  Slide moves a take until it meets the next one. `lift all tracks` in the menu
+  lifts from all four tracks, and `merge drop` mixes that onto a track or pair.
 - `machine` in the tape's menu is what the tape runs on: `clean` (the default,
   no colour), `studio`, `vintage`, `cassette` or `minidisc`. `wear` ages it, and
   `calibrate...` has record level, bias, azimuth, speed, wow, flutter, hiss and
@@ -327,8 +332,8 @@ pan, K2 where the track plays (direct, off, rack), K3 mute.
   is recorded.
 - The tape runs at 25 to 200% of normal speed, forwards or backwards, for
   playing and recording: a take made at half speed is an octave up at normal
-  speed. Changes glide. A take keeps the speed it began with, and speed is not
-  saved.
+  speed. Changes glide, also during a take; only the direction waits until the
+  take has ended. Speed is not saved.
 - A take can wait for a signal: set `take starts` to `on signal` in the tape's
   menu, and the level under it. K3 then arms (a blinking ring); the tape stands
   still until something louder comes out of the rack, or, if it is playing,
@@ -337,7 +342,11 @@ pan, K2 where the track plays (direct, off, rack), K3 mute.
   and are held in memory: about 45, 130 and 270 MB. One that does not fit is
   refused.
 - Takes are saved when they end, to `dust/audio/fx/tapes/<name>/` as WAV files.
-- All of this is also in PARAMETERS > EDIT > tape, for MIDI maps.
+- `save mix as file` in the menu plays the tape and saves what you hear, effects
+  included, as a stereo WAV in `dust/audio/fx/mixes`. With the loop on it saves
+  the loop, at its exact length.
+- The settings are also in PARAMETERS > EDIT > tape. Most can be mapped to MIDI;
+  `docs/TAPE_CONTROLS.md` lists which, and compares the controls with the OP-1's.
 
 Notes:
 

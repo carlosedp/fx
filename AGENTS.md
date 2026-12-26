@@ -12,7 +12,6 @@ behaviour in `README.md`; this file is only what you need to resume work.
 
 A norns mod: a rack of SuperCollider effects (serial inserts and two send
 chains) that works with any script. This is v2, a rewrite, on branch `v2`.
-Work on the tape goes on in `punch-grid`.
 It targets norns 3.x and replaces v1 in `dust/code/fx`. On older versions
 (no `audio.port_connect`) only softcut routing is skipped; keep it that way.
 
@@ -123,8 +122,18 @@ Smaller open items:
 - Tapes recorded before 2026-12-25 can show a take reaching to the end of the
   tape, when it began away from 0 with the tape stopped: the lanes were drawn
   from a false first position. The audio is right; only `spans` is not.
-- Compared with the OP-1 field's tape (its manual, for the user on
-  2026-12-24), ours has no split, join or slide, and no chop or break.
+- The user wants the tape's workflow as near to the OP-1's as it can be.
+  `docs/TAPE_CONTROLS.md` sets the two side by side; keep it in step with the keys.
+  Slide, split, join, lift all, merge drop, moving the loop, chop, break, saving the
+  mix as a file and speed
+  changes during a take were added on 2026-12-25. They pass
+  the tests here, but have not run on a device: the norns was offline.
+  Check there: CPU with the longer play synth, xruns at a speed change in a take,
+  and a merge of a long clip. MIDI for every action comes last, on the user's word.
+- The user finds clipped wording hard to read: user docs are in full, plain
+  sentences, with terms explained before they are used.
+- norns maps no trigger params to MIDI (`tTRIGGER`), so undo, lift, copy, drop,
+  erase and back to start cannot be mapped. They need `add_binary` with behaviour "trigger".
 - A `clock.resume` "thread expected" error was seen once on a script load,
   and again on 2026-12-19 (once in a session, three times as norns-main was
   stopped for a restart). Cause not looked into. Leave core unpatched.
@@ -155,10 +164,11 @@ Smaller open items:
 
 ```
 lua5.3 test/run.lua [path/to/norns/lua]   # Lua core against the real paramset
-test/run_sc.sh [click_test|tape_test]     # audio tests, local scsynth; both by default
+test/run_sc.sh [click_test|tape_test|tape_edit_test]   # audio tests, local scsynth; all by default
 ```
 
-Both must pass before committing. `run.lua` defaults to `~/git/norns/lua`.
+All must pass before committing. `tape_edit_test` has a server of its own and can
+run next to one of the others. `run.lua` defaults to `~/git/norns/lua`.
 It needs Lua 5.3 exactly: norns' `util` calls `math.pow`, which 5.4 and 5.5
 no longer have (`make generic` of the 5.3.6 source works where no package
 exists). `run_sc.sh` needs sclang, scsynth and JACK (pipewire-jack works); it
@@ -267,6 +277,8 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
 - **A Phasor stands at its lower bound until `go`**, so nothing in the play
   synth may act on the position in its first block: a report or an end check
   there takes the tape to be at 0.
+- **A changed control is a ramp in audio-rate maths**, one block long. Use
+  `FxTape.steady` before `floor` or a comparison.
 - **Constants fold to booleans in SynthDefs**: `1 >= 0` is `true`, not a UGen,
   and cannot be multiplied.
 - **An engine can put nodes after the rack.** Sines adds its output stage
