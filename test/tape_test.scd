@@ -23,7 +23,7 @@ Server.default.options.sampleRate = 48000;   // local
 
 
 // a step that never answers must not hold up the run
-SystemClock.sched(90, { "TAPE FAILED: timed out".postln; 1.exit });   // local
+SystemClock.sched(110, { "TAPE FAILED: timed out".postln; 1.exit });   // local
 fork { try {
 	var s, tape, dir, src, half, events = List.new, a, b, c, d, x, y, cap, capBuf, first;
 	var grab = { |buf| var data; buf.loadToFloatArray(action: { |arr| data = arr }); data };   // inline, in a routine
@@ -498,6 +498,124 @@ fork { try {
 			x.notEmpty and: { if(speed > 0) { x.minItem >= 1 } { x.maxItem <= 1 and: { x.minItem > 0.7 } } });
 	};
 	tape.speed = 1;
+
+	// click and count in: 0.15 s to the beat, 3 to the bar
+	src.set(\gate, 0);
+	settle.();
+	tape.erase([1, 2]);
+	settle.();
+	tape.setTempo(400, 3);
+	tape.setClick(0, 0.5);
+	capBuf = Buffer.alloc(s, 96000, 2);
+	s.sync;
+	// where clicks begin in what is heard: loud after 50 ms of silence
+	first = { |arr| var out = List.new, quiet = 0; arr.do { |v, i| if(v.abs > 0.01) { if(quiet > 2400) { out.add(i) }; quiet = 0 } { quiet = quiet + 1 } }; out };
+	tape.arm([1]);
+	cap = Synth(\tapeCap, [\buf, capBuf], RootNode(s), \addToTail);
+	s.sync;
+	tape.record(0.3, nil, 3);
+	check.("counting in, the tape stands still", tape.waiting and: { tape.playing.not });
+	0.2.wait;
+	src = Synth(\tapeSrc, [\amp, 0.2, \freq, 330], FxRack.group, \addBefore);
+	0.6.wait;
+	x = tape.recording;
+	tape.stop;
+	src.set(\gate, 0);
+	settle.();
+	d = track.(1);
+	y = d.detectIndex { |v| v.abs > 0.0001 };
+	check.("then the take runs from where it stood (from %)".format(y), x and: { (y - 14400).abs < 300 } and: { peak.(d, 0, 14300) == 0 });
+	cap.free;
+	[1, 2, 3, 4].do { |t| tape.setTrack(t, \return, 0) };
+	// the click on, and nothing else to hear; from a bar's first beat
+	tape.erase([1]);
+	settle.();
+	0.5.wait;
+	capBuf.zero;
+	tape.setClick(1, 0.5);
+	s.sync;
+	cap = Synth(\tapeCap, [\buf, capBuf], RootNode(s), \addToTail);
+	s.sync;
+	0.06.wait;
+	tape.record(0.45, nil, 3);
+	1.1.wait;
+	tape.stop;
+	settle.();
+	check.("the click is in no take (peak %)".format(peak.(track.(1))), peak.(track.(1)) == 0);
+	d = grab.(capBuf).clump(2).collect(_[0]);
+	x = first.(d);
+	y = x.differentiate.drop(1);
+	check.("count and click are one even beat (%)".format(y), (x.size >= 6) and: { y.every { |v| (v - 7200).abs < 200 } });
+	// the first of a bar is higher: count its ups
+	y = x.keep(6).collect { |i| var n = 0; (i..i + 480).do { |k| if((d[k] <= 0) and: { d[k + 1] > 0 }) { n = n + 1 } }; n };
+	check.("with every third one higher (%)".format(y), (y[0] > (y[1] + 3)) and: { y[3] > (y[4] + 3) } and: { y[0] == y[3] });
+	cap.free;
+	capBuf.zero;
+	s.sync;
+	0.3.wait;
+	tape.speed = -0.5;
+	cap = Synth(\tapeCap, [\buf, capBuf], RootNode(s), \addToTail);
+	s.sync;
+	0.06.wait;
+	tape.play(1.2);
+	1.3.wait;
+	tape.stop;
+	s.sync;
+	y = first.(grab.(capBuf).clump(2).collect(_[0])).differentiate.drop(1);
+	check.("at half speed backwards it takes twice as long (%)".format(y), (y.size >= 2) and: { y.every { |v| (v - 14400).abs < 200 } });
+	tape.speed = 1;
+	[1, 2, 3, 4].do { |t| tape.setTrack(t, \return, 2) };
+	tape.setClick(0, 0.5);
+
+	// punching in and out on lines 0.15 s apart
+	src = Synth(\tapeSrc, [\amp, 0.2, \freq, 3000], FxRack.group, \addBefore);
+	[[1, 0], [-1, 1.9], [0.7, 0]].do { |p|
+		tape.speed = p[0];
+		tape.erase([1]);
+		settle.();
+		tape.arm([1]);
+		tape.play(p[1]);
+		0.2.wait;
+		tape.record(nil, nil, 0, 0.15);
+		x = tape.waiting;
+		0.35.wait;
+		x = x and: { tape.recording };
+		tape.punchOutAt(0.15);
+		s.sync;
+		x = x and: { tape.recording };
+		0.3.wait;
+		x = x and: { tape.recording.not } and: { tape.playing };
+		tape.stop;
+		settle.();
+		d = track.(1);
+		y = [d.detectIndex { |v| v.abs > 0.0005 }, d.size - 1 - d.reverse.detectIndex { |v| v.abs > 0.0005 }] / 7200;
+		check.("at speed % a take begins and ends on lines (%)".format(p[0], y.round(0.001)),
+			x and: { y.every { |v| (v - v.round).abs < 0.03 } } and: { y[1].round > y[0].round });
+	};
+	tape.speed = 1;
+	// round a loop, each pass a layer: its seam stays clean
+	tape.erase([1]);
+	settle.();
+	tape.setLoop(1, 0.3, 0.9);
+	tape.play(0.3);
+	0.1.wait;
+	tape.record(nil, nil, 0, 0.6);
+	0.8.wait;
+	x = tape.recording;
+	tape.punchOutAt(0.6);
+	0.7.wait;
+	check.("a take of one loop ends by itself", x and: { tape.recording.not } and: { tape.playing });
+	tape.stop;
+	settle.();
+	tape.setLoop(0, 0, 2);
+	d = track.(1);
+	y = [d.detectIndex { |v| v.abs > 0.0005 }, d.size - 1 - d.reverse.detectIndex { |v| v.abs > 0.0005 }];
+	check.("filling the loop and nothing else (% to %)".format(*y), (y[0] - 14400).abs < 200 and: { (y[1] - 43200).abs < 200 });
+	src.set(\gate, 0);
+	tape.erase([1]);
+	settle.();
+	capBuf.free;
+	src = Synth(\tapeSrc, [\amp, 0.1, \freq, 330], FxRack.group, \addBefore);
 
 	tape.setLoop(1, 0.5, 0.8);
 	tape.play(0);
