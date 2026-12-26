@@ -25,6 +25,7 @@
 -- E2 position, E3 track or tape
 -- K2 play (hold: from start)
 -- K3 record; on tape: menu
+-- K1 + E1 speed, reverse
 -- K1 + E2, E3 loop points
 -- K1 + K2 loop, K1 + K3 undo
 --
@@ -162,7 +163,7 @@ end
 function enc(n, d)
   if not running then return end
   Meter.listen()
-  if n == 1 then
+  if n == 1 and not (page == 4 and TapeView.deck.takes_e1()) then
     page = util.clamp(page + (d > 0 and 1 or -1), 1, #pages)
   elseif page == 1 then
     Console.enc(n, d)

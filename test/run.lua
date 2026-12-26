@@ -1248,8 +1248,8 @@ local function menu(row)
   if Tape.name then enc(3, -1) for _ = 1, 6 do enc(3, -1) end end
   tap(3)
   local opened = TapeView.deck.in_menu()
-  local order = { "load", "new", "length", "machine", "wear", "calibrate", "mode", "starts", "level", "loop in", "loop out", "track", "copy", "erase", "rename", "delete" }
-  for _ = 1, 16 do enc(2, -1) end
+  local order = { "load", "new", "length", "machine", "wear", "calibrate", "mode", "speed", "reverse", "starts", "level", "loop in", "loop out", "track", "copy", "erase", "rename", "delete" }
+  for _ = 1, 18 do enc(2, -1) end
   for _, name in ipairs(order) do
     if name == row then break end
     enc(2, 1)
@@ -1350,7 +1350,34 @@ from_sc("waiting", 0)
 tap(3)
 from_sc("waiting", 1) from_sc("playing", 1) from_sc("waiting", 0) from_sc("recording", 1, 15)
 check("the signal starts the take", Tape.recording and not Tape.waiting and params:get("fxh_tape_rec") == 1)
-from_sc("recording", 0)
+-- K2 after a take
+local spans_before = { table.unpack(Tape.spans) }
+from_sc("pos", 17, 0, 0, 0, 0)
+engine_calls = {}
+tap(2)
+from_sc("recording", 0) from_sc("playing", 0) from_sc("punched", 17.1)
+check("K2 ends a take and goes back to where it began", engine_called("tape_stop") and Tape.at == 15 and spans(1) == "15-17.1")
+engine_calls = {}
+tap(2)
+check("so that K2 plays it", engine_called("tape_play", 15))
+from_sc("playing", 1) from_sc("pos", 16, 0, 0, 0, 0)
+tap(2) from_sc("playing", 0)
+check("after which K2 stops where the tape is", Tape.at == 16)
+tap(2) from_sc("playing", 1) from_sc("recording", 1, 16) from_sc("pos", 18, 0, 0, 0, 0)
+from_sc("recording", 0) from_sc("pos", 19, 0, 0, 0, 0)
+tap(2) from_sc("playing", 0)
+check("a take that K3 has ended counts too", Tape.at == 16)
+tap(2) from_sc("playing", 1) from_sc("recording", 1, 16) from_sc("recording", 0) from_sc("pos", 18, 0, 0, 0, 0)
+Tape.locate(20)
+coroutine.resume(clocks[#clocks]) -- the encoder has rested
+from_sc("pos", 20, 0, 0, 0, 0)
+tap(2) from_sc("playing", 0)
+check("but not once the tape has been moved", Tape.at == 20)
+from_sc("playing", 1) from_sc("recording", 1, 16) from_sc("recording", 0)
+from_sc("playing", 0) from_sc("pos", 0, 0, 0, 0, 0)
+check("nor when the tape ran to its end", Tape.at == 0)
+Tape.spans = spans_before
+from_sc("playing", 1)
 params:set("fxh_tape_start", 1)
 
 -- the input level
@@ -1461,6 +1488,56 @@ check("K2 held goes back to the start", Tape.at == 0)
 run_clocks()
 from_sc("playing", 0)
 check("the play param follows SC when the tape stops", params:get("fxh_tape_play") == 0)
+
+-- speed
+engine_calls = {}
+Tape.at = 20
+from_sc("undo", 0)
+key(1, 1)
+enc(1, 1)
+check("K1 + E1 turns the speed, not the page", params:get("fxh_tape_speed") == 101 and engine_called("tape_speed", 1.01))
+enc(1, -3)
+check("which stops at normal on the way", params:get("fxh_tape_speed") == 100 and engine_called("tape_speed", 1))
+enc(1, -30) enc(1, -30)
+check("through slow it goes backwards", params:get("fxh_tape_reverse") == 2 and Tape.speed() < 0 and engine_called("tape_speed", Tape.speed()) and pcall(redraw))
+enc(1, -200)
+check("again stopping at normal", Tape.speed() == -1)
+enc(1, -200)
+check("down to twice the speed", Tape.speed() == -2)
+enc(1, 20)
+check("and back", near(Tape.speed(), -1.6))
+enc(1, 60)
+check("to normal again", Tape.speed() == -1)
+key(1, 0)
+enc(1, 1) enc(1, -1)
+check("E1 alone still turns pages", Tape.speed() == -1)
+engine_calls = {}
+Tape.at = 0
+params:set("fxh_tape_loop", 1)
+tap(2)
+check("backwards from the start is from the end", engine_called("tape_play", 59.99))
+local kept_spans = { table.unpack(Tape.spans) }
+Tape.spans = { {}, {}, {}, {} }
+from_sc("playing", 1) from_sc("recording", 1, 30) from_sc("pos", 28, 0, 0, 0, 0)
+engine_calls = {}
+params:set("fxh_tape_speed", 50)
+check("a take keeps its speed", not engine_called("tape_speed"))
+local target_track = Tape.target()[1]
+from_sc("recording", 0) from_sc("punched", 27.9)
+check("a take backwards is drawn backwards", spans(target_track) == "27.9-30")
+check("and the speed changes after it", engine_called("tape_speed", -0.5))
+local loop_was = { params:get("fxh_tape_loop_start"), params:get("fxh_tape_loop_end") }
+params:set("fxh_tape_loop_start", 10) params:set("fxh_tape_loop_end", 20) params:set("fxh_tape_loop", 2)
+Tape.spans = { {}, {}, {}, {} }
+from_sc("recording", 1, 12) from_sc("pos", 10.5, 0, 0, 0, 0) from_sc("pos", 19, 0, 0, 0, 0) from_sc("recording", 0) from_sc("punched", 18.9)
+check("also round the loop", spans(target_track) == "10-12 18.9-20")
+from_sc("playing", 0)
+Tape.spans = kept_spans
+params:set("fxh_tape_loop", 1)
+params:set("fxh_tape_loop_start", loop_was[1]) params:set("fxh_tape_loop_end", loop_was[2])
+menu("reverse") tap(3) tap(2)
+check("the menu has it too", Tape.speed() == 0.5)
+params:set("fxh_tape_speed", 100)
 
 -- machines
 local function tone(key)

@@ -23,7 +23,7 @@ Server.default.options.sampleRate = 48000;   // local
 
 
 // a step that never answers must not hold up the run
-SystemClock.sched(60, { "TAPE FAILED: timed out".postln; 1.exit });   // local
+SystemClock.sched(90, { "TAPE FAILED: timed out".postln; 1.exit });   // local
 fork { try {
 	var s, tape, dir, src, half, events = List.new, a, b, c, d, x, y, cap, capBuf, first;
 	var grab = { |buf| var data; buf.loadToFloatArray(action: { |arr| data = arr }); data };   // inline, in a routine
@@ -414,6 +414,90 @@ fork { try {
 	[3, 4].do { |t| tape.setTrack(t, \return, 2) };
 	tape.colour = \none;
 	src = Synth(\tapeSrc, [\amp, 0.1, \freq, 330], FxRack.group, \addBefore);
+
+	// speed: what is where, by counting how often a tone goes up through zero
+	src.set(\gate, 0);
+	[1, 2, 3, 4].do { |t| tape.setTrack(t, \return, 0) };
+	first = { |arr, from, to| var n = 0; (from..to).do { |i| if((arr[i] <= 0) and: { arr[i + 1] > 0 }) { n = n + 1 } }; n / (to - from + 1) * 48000 };
+	c = FloatArray.fill(96000, { |i| sin(i * 2pi * 240 / 48000) * (0.05 + (i / 96000 * 0.15)) });   // 240 Hz, getting louder
+	tape.bufs[2].loadCollection(c);
+	s.sync;
+	y = { |speed, at, secs|   // print track 3 to track 1 at a speed
+		tape.stop;
+		settle.();
+		tape.bufs[0].zero;
+		tape.speed = speed;
+		tape.setTrack(3, \return, 1);
+		tape.arm([1]);
+		tape.play(at);
+		tape.record;
+		secs.wait;
+		tape.stop;
+		settle.();
+		tape.setTrack(3, \return, 0);
+		track.(1);
+	};
+	[[0.5, 0, 0.8], [1.7, 0, 0.6], [-1, 1.5, 0.6], [-0.6, 1.5, 0.95], [2, 0, 0.5]].do { |x|
+		var from = if(x[0] > 0) { 4800 } { 48000 }, to = if(x[0] > 0) { 14400 } { 62400 }, e;
+		d = y.(*x);
+		e = differs.(c, d, 1, from, to);
+		check.("at speed % a track is printed where it was (error %, step %)".format(x[0], e.round(0.0001), maxStep.(d).round(0.001)),
+			(e < 0.002) and: { maxStep.(d) < 0.02 });
+	};
+	tape.speed = 0.5;
+	src = Synth(\tapeSrc, [\freq, 240], FxRack.group, \addBefore);
+	tape.arm([1, 2]);
+	tape.play(0);
+	tape.record;
+	0.6.wait;
+	src.set(\gate, 0);
+	tape.stop;
+	settle.();
+	x = track.(1);
+	check.("a take at half speed holds twice the pitch (% ups)".format(first.(x, 2400, 11999).round), (first.(x, 2400, 11999) - 480).abs < 25);
+	tape.speed = 1;
+	tape.setTrack(3, \return, 1);
+	capBuf = Buffer.alloc(s, 48000, 2);
+	s.sync;
+	tape.play(0.1);
+	0.05.wait;
+	cap = Synth(\tapeCap, [\buf, capBuf], FxRack.postGroup, \addToTail);
+	0.2.wait;
+	tape.speed = 0.5;
+	0.3.wait;
+	tape.speed = -1;
+	0.35.wait;
+	x = tape.position;
+	0.2.wait;
+	tape.stop;
+	s.sync;
+	d = grab.(capBuf).clump(2).collect(_[0]);
+	check.("the speed changes while it plays without a click (step %), pitch % then %".format(maxStep.(d.copyRange(1000, 47000)).round(0.001),
+		first.(d, 1000, 8000).round, first.(d, 18000, 23000).round),
+		(maxStep.(d.copyRange(1000, 47000)) < 0.012) and: { (first.(d, 1000, 8000) - 240).abs < 12 } and: { (first.(d, 18000, 23000) - 120).abs < 15 });
+	check.("and it runs backwards", tape.position < x);
+	tape.play(0.2);
+	0.5.wait;
+	check.("to the start, where it stops", tape.playing.not and: { tape.position == 0 });
+	capBuf.free;
+	tape.speed = 1;
+	tape.setTrack(3, \return, 0);
+	[1, 2, 3, 4].do { |t| tape.setTrack(t, \return, 2) };
+	src = Synth(\tapeSrc, [\amp, 0.1, \freq, 330], FxRack.group, \addBefore);
+
+	// every report counts: Lua draws a take from them
+	[1, 0.5, -1].do { |speed|
+		tape.speed = speed;
+		y = events.size;
+		tape.play(1);
+		0.2.wait;
+		tape.stop;
+		0.05.wait;
+		x = events.copyToEnd(y).select { |e| e[0] == \pos }.collect(_[1]);
+		check.("at speed % no position is reported from before the start (% to %)".format(speed, x.minItem.round(0.01), x.maxItem.round(0.01)),
+			x.notEmpty and: { if(speed > 0) { x.minItem >= 1 } { x.maxItem <= 1 and: { x.minItem > 0.7 } } });
+	};
+	tape.speed = 1;
 
 	tape.setLoop(1, 0.5, 0.8);
 	tape.play(0);

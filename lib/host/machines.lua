@@ -42,7 +42,7 @@ Machines.calibration = {
   { "level", "record level", controlspec.new(-12, 12, 'lin', 0.5, 0, "dB", 0.5 / 24) },
   { "bias", "bias", controlspec.new(-100, 100, 'lin', 1, 0, "%", 5 / 200), disc = false },
   { "azimuth", "azimuth error", controlspec.new(0, 100, 'lin', 1, 0, "%", 2 / 100), disc = false },
-  { "speed", "tape speed", { "half", "normal", "double" }, 2, disc = false },
+  { "speed", "built for speed", { "half", "normal", "double" }, 2, disc = false },
   { "wow", "wow", controlspec.new(0, 400, 'lin', 1, 100, "%", 10 / 400), disc = false },
   { "flutter", "flutter", controlspec.new(0, 400, 'lin', 1, 100, "%", 10 / 400), disc = false },
   { "hiss", "hiss", controlspec.new(-24, 24, 'lin', 0.5, 0, "dB", 1 / 48), disc = false },
