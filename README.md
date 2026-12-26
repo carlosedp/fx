@@ -4,7 +4,7 @@ An fx rack and mixing console with recording for norns. Use send and insert effe
 
 fx v2 is not only a mod that adds fx capabilities to be used by other scripts but also it's a script by itself (launchable from SELECT > fx) which works as a standalone fx rack, mixing console and tape recorder which can be used to process audio from external inputs, softcut and audio files.
 
-This is v2, built for norns 3.x. It's an overhaul of the original sixolet fx v1. Do not install it alongside v1 in `dust/code/fx` as only one copy should be installed. v1 plugins and engines written for v1 still work. Please open an an issue if you encounter problems with compatibility.
+This is v2, built for norns 3.x. It's an overhaul of the original sixolet fx v1. Do not install it alongside v1 in `dust/code/fx` as only one copy should be installed. v1 plugins and engines written for v1 still work. Please open an issue if you encounter problems with compatibility.
 Routing softcut through the rack uses norns 3.x audio routing; older norns versions do not have this feature.
 
 Read the [user manual](MANUAL.md) for everyday use, or [the design notes](docs/DESIGN.md)
@@ -13,7 +13,7 @@ for the signal routing and implementation. For the tape workflow, see [docs/TAPE
 Install the script using maiden with:
 
 ```text
-;install https://github.com/carlosedp/fx
+;install https://github.com/vehka/fx
 ```
 
 ## Signal flow
