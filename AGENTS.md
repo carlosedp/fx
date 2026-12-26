@@ -135,11 +135,9 @@ Smaller open items:
   16% stopped, 1.3 points more than before on playback (chop); 40 s of all tracks
   merged in 1.4 s; a mix of 14 s complete and without clicks. Not yet judged by ear or
   hand, and no mix of several minutes made. The same goes for the scrub on E2 (its
-  smoothing is the 0.15 s and 0.05 s in `fxTapeScrub`). MIDI for every action comes next.
+  smoothing is the 0.15 s and 0.05 s in `fxTapeScrub`).
 - The user finds clipped wording hard to read: user docs are in full, plain
   sentences, with terms explained before they are used.
-- norns maps no trigger params to MIDI (`tTRIGGER`), so undo, lift, copy, drop,
-  erase and back to start cannot be mapped. They need `add_binary` with behaviour "trigger".
 - A `clock.resume` "thread expected" error was seen once on a script load,
   and again on 2026-12-19 (once in a session, three times as norns-main was
   stopped for a restart). Cause not looked into. Leave core unpatched.
@@ -285,6 +283,10 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
   there takes the tape to be at 0.
 - **A changed control is a ramp in audio-rate maths**, one block long. Use
   `FxTape.steady` before `floor` or a comparison.
+- **norns maps no trigger params to MIDI**, only CCs onto `add_binary` with
+  behaviour "trigger", whose action gets a 1: wrap functions that take an
+  argument. An option mapped to a button falls back when the button is let go.
+  New actions of the tape go in `BUTTONS` in `lib/host/tape.lua`.
 - **A Sweep counts from the start of the synth**, not from its first trigger.
 - **The test tape is 2 s long**: what takes longer does not show there. A mix that
   stopped after 10 s passed every test. Try long things on the device.

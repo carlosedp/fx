@@ -567,6 +567,15 @@ function Tape.locate(seconds)
   end)
 end
 
+--- Jump to the next line of the grid, or the one before; without a grid by a
+-- second. While the tape plays the last line has only just gone by when a
+-- second jump back is asked for, so that one counts from a little earlier.
+function Tape.jump(n)
+  local at, unit = Tape.at, grid()
+  if unit and n < 0 and Tape.playing then at = math.max(0, at - math.min(0.3, unit / 2)) end
+  Tape.locate(Tape.step(at, n, 1, 1))
+end
+
 --- Go to a position by hand: a stopped tape is heard on its way there.
 function Tape.scrub(seconds)
   local from = Tape.at
@@ -1077,25 +1086,91 @@ local function toggle(id, name, fn)
   params:set_action(id, fn)
 end
 
+-- What a MIDI button can do, in a group of its own. norns maps no trigger
+-- params, only binary ones that behave like one. An option mapped to a button
+-- goes back when the button is let go, so what has two or more states has a
+-- button here that steps through them.
+local function flip(id)
+  return function() params:set(id, params:get(id) % 2 + 1) end
+end
+
+local slide_clock = nil
+
+-- Each press moves the take a step; it is put down once the presses stop.
+local function nudge(n)
+  Tape.slide(n)
+  if slide_clock then clock.cancel(slide_clock) end
+  slide_clock = clock.run(function()
+    clock.sleep(0.6)
+    slide_clock = nil
+    Tape.slide_done()
+    Tape.redraw()
+  end)
+end
+
+local BUTTONS = {
+  { "rewind", "back to start", function() Tape.locate(0) end },
+  { "last", "end of last take", function() Tape.to_end() end },
+  { "prev", "previous line", function() Tape.jump(-1) end },
+  { "next", "next line", function() Tape.jump(1) end },
+  { "turn", "forwards / backwards", flip("fxh_tape_reverse") },
+  { "loop_flip", "loop on / off", flip("fxh_tape_loop") },
+  { "loop_in", "loop starts here", function() Tape.loop_here("start") end },
+  { "loop_out", "loop ends here", function() Tape.loop_here("end") end },
+  { "loop_prev", "move loop back", function() Tape.shift_loop(-1) end },
+  { "loop_next", "move loop on", function() Tape.shift_loop(1) end },
+  { "lift", "lift", function() Tape.lift() end },
+  { "copy", "copy", function() Tape.lift(true) end },
+  { "drop", "drop", function() Tape.drop() end },
+  { "lift_all", "lift all tracks", function() Tape.lift(false, true) end },
+  { "merge", "merge drop", function() Tape.drop(true) end },
+  { "split", "split / join", function() Tape.split() end },
+  { "slide_prev", "slide take back", function() nudge(-1) end, slides = true },
+  { "slide_next", "slide take on", function() nudge(1) end, slides = true },
+  { "undo", "undo / redo", function() Tape.undo() end },
+  { "erase", "erase track", function() Tape.erase() end },
+  { "save_mix", "save mix as file", function() Tape.save_mix_file() end },
+}
+
+local function add_buttons()
+  params:add_group("fxh_tape_buttons", "tape buttons", 4 + #TARGETS + #BUTTONS)
+  toggle("fxh_tape_play", "play / stop", function(v)
+    if Tape.mixing then Tape.toggle() elseif v == 1 then Tape.play() else Tape.stop() end
+  end)
+  toggle("fxh_tape_rec", "record", function(v) Tape.record(v == 1) end)
+  -- held: on for as long as the button is down
+  for _, x in ipairs({ { "chop", send_chop }, { "break", function(v) engine.tape_break(v) end } }) do
+    local id = "fxh_tape_" .. x[1]
+    params:add_binary(id, x[1] .. " (hold)", "momentary", 0)
+    params:set_save(id, false)
+    params:set_action(id, x[2])
+  end
+  local function button(key, name, fn, slides)
+    local id = "fxh_tape_" .. key
+    params:add_binary(id, name, "trigger", 0)
+    params:set_save(id, false)
+    params:set_action(id, function()
+      if not slides then Tape.slide_done() end
+      Tape.note = nil
+      fn()
+      Tape.redraw()
+    end)
+  end
+  for i, name in ipairs(TARGET_NAMES) do
+    button("pick_" .. i, "record to " .. name, function() params:set("fxh_tape_target", i) end)
+  end
+  for _, b in ipairs(BUTTONS) do button(b[1], b[2], b[3], b.slides) end
+end
+
 function Tape.add_params()
   local seconds = controlspec.new(0, LENGTHS[#LENGTHS], 'lin', 0, 0, "s", 0.1 / LENGTHS[#LENGTHS])
   local function seconds_text(p) return string.format("%.2f s", p:get()) end
-  params:add_group("fxh_tape", "tape", 38 + #Machines.calibration + TRACKS * 4)
+  params:add_group("fxh_tape", "tape", 26 + #Machines.calibration + TRACKS * 4)
   trigger("fxh_tape_choose", "load tape...", Tape.choose)
   trigger("fxh_tape_new", "new tape...", Tape.ask_new)
   params:add_option("fxh_tape_length", "new tape length", { "1 min", "3 min", "5:49" }, 2)
   trigger("fxh_tape_rename", "rename tape...", Tape.ask_rename)
   trigger("fxh_tape_delete", "delete tape...", Tape.ask_delete)
-  toggle("fxh_tape_play", "play", function(v)
-    if v == 1 then Tape.play() else Tape.stop() end
-  end)
-  toggle("fxh_tape_rec", "record", function(v) Tape.record(v == 1) end)
-  trigger("fxh_tape_rewind", "back to start", function() Tape.locate(0) end)
-  trigger("fxh_tape_undo", "undo / redo take", Tape.undo)
-  trigger("fxh_tape_erase", "erase track", Tape.erase)
-  trigger("fxh_tape_lift", "lift", function() Tape.lift() end)
-  trigger("fxh_tape_copy", "copy", function() Tape.lift(true) end)
-  trigger("fxh_tape_drop", "drop", Tape.drop)
   params:add_option("fxh_tape_target", "record to", TARGET_NAMES, 1)
   params:set_action("fxh_tape_target", function(v) engine.tape_arm(TARGETS[v][1], TARGETS[v][2] or 0) end)
   params:add_option("fxh_tape_mode", "record mode", { "replace", "add" }, 2)
@@ -1122,20 +1197,11 @@ function Tape.add_params()
   params:set_action("fxh_tape_click", send_click)
   params:set_action("fxh_tape_click_level", send_click)
   params:add_option("fxh_tape_scrub", "hear the tape when moving it", { "off", "on" }, 2)
-  -- held: on for as long as the button is down
-  for _, x in ipairs({ { "chop", send_chop }, { "break", function(v) engine.tape_break(v) end } }) do
-    local id = "fxh_tape_" .. x[1]
-    params:add_binary(id, x[1] .. " (hold)", "momentary", 0)
-    params:set_save(id, false)
-    params:set_action(id, x[2])
-  end
   params:add_option("fxh_tape_chop_size", "chop size", { "1 beat", "1/2 beat", "1/4 beat", "1/8 beat" }, 3)
   params:set_action("fxh_tape_chop_size", send_chop)
   params:add_option("fxh_tape_loop", "loop", { "off", "on" }, 1)
   params:add_control("fxh_tape_loop_start", "loop start", seconds, seconds_text)
   params:add_control("fxh_tape_loop_end", "loop end", seconds, seconds_text)
-  trigger("fxh_tape_loop_in", "loop starts here", function() Tape.loop_here("start") end)
-  trigger("fxh_tape_loop_out", "loop ends here", function() Tape.loop_here("end") end)
   -- from here on what is kept with the tape, not in a PSET
   for _, id in ipairs({ "fxh_tape_loop", "fxh_tape_loop_start", "fxh_tape_loop_end" }) do
     params:set_action(id, send_loop)
@@ -1174,6 +1240,7 @@ function Tape.add_params()
   -- which tape was loaded, for the script's PSET
   params:add_text("fxh_tape_name", "loaded tape", "")
   params:hide("fxh_tape_name")
+  add_buttons()
 end
 
 --- Once the script's PSET has been read: load the last tape.
@@ -1199,6 +1266,8 @@ end
 function Tape.reset()
   Tape.save_mix()
   if seek_clock then clock.cancel(seek_clock) end
+  if slide_clock then clock.cancel(slide_clock) end
+  slide_clock = nil
   seek_clock, doomed, before, take_at, ending = nil, nil, nil, nil, nil
   take_from, returning, backwards = nil, false, false
   stop_at, taken, Tape.sliding = nil, {}, nil

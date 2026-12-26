@@ -449,6 +449,12 @@ norns, so the mod could offer it later.
 - **The stop after a take returns to its start**, once: also when K3 ended the
   take and the tape went on, not after a move, which shows another intent. MIDI
   stops do the same. The position is Lua's, so SC is not asked to seek.
+- **MIDI**: every action is a binary param with behaviour "trigger" in the
+  group "tape buttons", as norns maps neither trigger params nor notes. They
+  call what the keys call, so SC sees no difference. What has two or more
+  states has a button that steps through them next to the option itself, since
+  a mapped option follows the button back when it is let go. Sliding is put down
+  0.6 s after the last press: each move is written to disk.
 - **A jump ends a take**, and a short dip (128 samples) hides the loop's
   seam; a loop printed through the rack therefore holds that dip.
 - **Pages** (`lib/host/tape_view.lua`): TAPE is the deck, for what is done
