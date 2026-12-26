@@ -12,7 +12,10 @@ behaviour in `README.md`; this file is only what you need to resume work.
 
 A norns mod: a rack of SuperCollider effects (serial inserts and two send
 chains) that works with any script. This is v2, a rewrite; it is on `main`.
-Work on the tape goes on in `op1-workflow`.
+Branches: `fx-script` is PR 3 to vehka's `v2`; `tape` holds only the tape, on
+top of `fx-script`, and becomes the next PR. Tape work is committed on `tape`
+and merged into `main`, never the other way: `main` has commits that are not
+for vehka.
 It targets norns 3.x and replaces v1 in `dust/code/fx`. On older versions
 (no `audio.port_connect`) only softcut routing is skipped; keep it that way.
 
@@ -95,7 +98,7 @@ motion.
     instance of the rack page (`Page.new`), and the meters are a shared
     module (`lib/meter.lua`).
 
-11. The tape, all four stages (branch `tape-machine`; `lib/FxTape.sc`,
+11. The tape, all four stages (branch `tape`; `lib/FxTape.sc`,
     `lib/host/tape.lua`, `tape_view.lua`, TAPE and TRACKS pages): four tracks, direct and rack returns,
     replace and add, undo, tapes on disk. See "The tape" in the design. The
     tape test passes locally and on a Pi 3B, and the script was driven there
@@ -127,7 +130,7 @@ Smaller open items:
   `docs/TAPE_CONTROLS.md` sets the two side by side; keep it in step with the keys.
   Slide, split, join, lift all, merge drop, moving the loop, chop, break, saving the
   mix as a file and speed
-  changes during a take were added on 2026-12-25 (branch `op1-workflow`) and run on
+  changes during a take were added on 2026-12-25 and run on
   a Pi 3B on 2026-12-26, driven over the REPL with the output muted: no xruns; CPU
   16% stopped, 1.3 points more than before on playback (chop); 40 s of all tracks
   merged in 1.4 s; a mix of 14 s complete and without clicks. Not yet judged by ear or
