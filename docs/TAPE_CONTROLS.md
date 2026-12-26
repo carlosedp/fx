@@ -90,7 +90,7 @@ Two gestures are still available: hold K3, or press K2 and K3 together.
 
 | OP-1 action                                                                 | How it could work in fx                                             |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| press shift + left or right to jump between grid lines, also while playing  | E2 already does this with a grid; MIDI buttons will make it quicker |
+| press shift + left or right to jump between grid lines, also while playing  | E2 does this with a grid; so do the MIDI buttons below              |
 | arm recording, then move the reels by hand                                  | not planned                                                         |
 | store mixer settings on memo 1 and 2 and recall them while you hold the key | not planned yet                                                     |
 
@@ -103,48 +103,67 @@ while recording, it waits until the take ends before turning around.
 ## MIDI
 
 The OP-1 has a key for almost every job, while norns has only three. A MIDI
-controller is the easiest way to make the workflow feel similar. Map it under
-PARAMETERS > MAP > tape. The last column shows the OP-1 field's CC number, when
-there is one for the job.
+controller is the easiest way to make the workflow feel similar. Every action you can do
+to the tape has a param that you can map under PARAMETERS > MAP. The one exception is
+managing tapes (load, new, rename and delete), which you do on the norns itself.
 
-| job                                                     | param                                                | mappable             | OP-1 field's CC          |
-| ------------------------------------------------------- | ---------------------------------------------------- | -------------------- | ------------------------ |
-| play / stop                                             | `fxh_tape_play`                                      | yes                  | 105 play, 104 stop       |
-| record                                                  | `fxh_tape_rec`                                       | yes                  |                          |
-| track to record                                         | `fxh_tape_target`                                    | yes                  |                          |
-| loop on / off                                           | `fxh_tape_loop`                                      | yes, by value        | 88                       |
-| loop start, loop end                                    | `fxh_tape_loop_start`, `fxh_tape_loop_end`           | yes, as a position   |                          |
-| speed, reverse                                          | `fxh_tape_speed`, `fxh_tape_reverse`                 | yes                  |                          |
-| record mode, take starts                                | `fxh_tape_mode`, `fxh_tape_start`                    | yes                  |                          |
-| grid, takes, count in, click                            | `fxh_tape_grid`, `_punch`, `_count`, `_click`        | yes                  |                          |
-| click level                                             | `fxh_tape_click_level`                               | yes                  | 81                       |
-| track level, pan                                        | `fxh_tape_level_1` to `_4`, `fxh_tape_pan_1` to `_4` | yes                  | 7, 10 on channels 1 to 4 |
-| track mute                                              | `fxh_tape_mute_1` to `_4`                            | yes                  | 9 on channels 1 to 4     |
-| where a track plays                                     | `fxh_tape_return_1` to `_4`                          | yes                  |                          |
-| chop, break                                             | `fxh_tape_chop`, `fxh_tape_break`                    | yes, hold the button |                          |
-| chop size                                               | `fxh_tape_chop_size`                                 | yes                  |                          |
-| hear the tape when moving it                            | `fxh_tape_scrub`                                     | yes                  |                          |
-| back to start                                           | `fxh_tape_rewind`                                    | **not yet**          | 84                       |
-| undo / redo                                             | `fxh_tape_undo`                                      | **not yet**          |                          |
-| lift, copy, drop                                        | `fxh_tape_lift`, `_copy`, `_drop`                    | **not yet**          |                          |
-| split / join, lift all, merge drop, move the loop along | none                                                 | **not yet**          |                          |
-| erase track                                             | `fxh_tape_erase`                                     | **not yet**          |                          |
-| loop in, loop out at the head                           | none                                                 | **not yet**          | 86, 87                   |
-| previous, next line                                     | none                                                 | **not yet**          | 82, 83                   |
-| end of the last take                                    | none                                                 | **not yet**          | 85                       |
-| save mix as file                                        | none                                                 | **not yet**          |                          |
+The last column of each table shows the OP-1 field's CC number, when there is one for
+the job.
 
-The jobs marked "**not yet**" cannot be mapped in norns at present. Some need a
-trigger-style param before they can work as MIDI buttons. Jobs marked "**none**"
-do not have a param yet.
+### Buttons
 
-For play, record and mute, configure the MIDI button to send a value while
-pressed and 0 when released. A value above 0 activates the action once.
+These are in the group **tape buttons**. A button works from any page.
 
-## What comes next
+| button                           | param                                | what it does                                                       | OP-1 field's CC    |
+| -------------------------------- | ------------------------------------ | ------------------------------------------------------------------ | ------------------ |
+| play / stop                      | `fxh_tape_play`                      | press to play, press again to stop                                 | 105 play, 104 stop |
+| record                           | `fxh_tape_rec`                       | press to start a take, press again to end it                       |                    |
+| record to 1, 2, 3, 4, 1+2, 3+4   | `fxh_tape_pick_1` to `_6`            | choose the track or pair                                           |                    |
+| back to start                    | `fxh_tape_rewind`                    | go to the start of the tape                                        | 84                 |
+| end of last take                 | `fxh_tape_last`                      | go to the end of the last take                                     | 85                 |
+| previous line, next line         | `fxh_tape_prev`, `_next`             | jump along the grid, also while playing; one second without a grid | 82, 83             |
+| forwards / backwards             | `fxh_tape_turn`                      | turn the tape around                                               |                    |
+| loop on / off                    | `fxh_tape_loop_flip`                 | press to turn the loop on, press again to turn it off              | 88                 |
+| loop starts here, loop ends here | `fxh_tape_loop_in`, `_loop_out`      | set that loop point where the tape is                              | 86, 87             |
+| move loop back, move loop on     | `fxh_tape_loop_prev`, `_loop_next`   | move the loop by its own length                                    |                    |
+| lift, copy, drop                 | `fxh_tape_lift`, `_copy`, `_drop`    | the same as in Edit and the tape menu                              |                    |
+| lift all tracks, merge drop      | `fxh_tape_lift_all`, `_merge`        | the same as in the tape menu                                       |                    |
+| split / join                     | `fxh_tape_split`                     | split the take under the head, or join two                         |                    |
+| slide take back, slide take on   | `fxh_tape_slide_prev`, `_slide_next` | move the take under the head one step for each press               |                    |
+| undo / redo                      | `fxh_tape_undo`                      | undo the last thing you did; press again to redo                   |                    |
+| erase track                      | `fxh_tape_erase`                     | erase the chosen track or pair; undo brings it back                |                    |
+| save mix as file                 | `fxh_tape_save_mix`                  | save the mix, or the loop if it is on                              |                    |
+| chop, break                      | `fxh_tape_chop`, `_break`            | works for as long as you hold the button                           |                    |
 
-The tape editing and performance tools are in place. The remaining work is MIDI:
-making every "**not yet**" row mappable. The on-screen controls stay the same.
+Set the buttons on your controller to momentary: they should send a value when you
+press them and 0 when you let go. norns can only map controllers (CC), so buttons and
+pads that send notes won't work here.
+
+The slide buttons move the take on the screen first. The tape itself changes about half
+a second after your last press.
+
+### Knobs and faders
+
+These are in the group **tape**, and a knob or fader sweeps through all the values.
+
+| setting                      | param                                                | OP-1 field's CC          |
+| ---------------------------- | ---------------------------------------------------- | ------------------------ |
+| track level, pan             | `fxh_tape_level_1` to `_4`, `fxh_tape_pan_1` to `_4` | 7, 10 on channels 1 to 4 |
+| track mute (a button)        | `fxh_tape_mute_1` to `_4`                            | 9 on channels 1 to 4     |
+| where a track plays          | `fxh_tape_return_1` to `_4`                          |                          |
+| speed                        | `fxh_tape_speed`                                     |                          |
+| loop start, loop end         | `fxh_tape_loop_start`, `_loop_end`                   |                          |
+| chop size                    | `fxh_tape_chop_size`                                 |                          |
+| click level                  | `fxh_tape_click_level`                               | 81                       |
+| grid, takes, count in, click | `fxh_tape_grid`, `_punch`, `_count`, `_click`        |                          |
+| record mode, take starts     | `fxh_tape_mode`, `_start`                            |                          |
+| hear the tape when moving it | `fxh_tape_scrub`                                     |                          |
+
+Loop, reverse and the track to record are in this group too, but use the buttons above
+for them. If you map a button to one of these settings, it goes back to its first value
+as soon as you let go.
+
+## Worth knowing
 
 Two differences from the OP-1 are worth keeping. K2 goes back to where the take began,
 so one more press plays it. And each track can be sent back through the rack, which

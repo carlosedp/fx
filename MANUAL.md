@@ -109,7 +109,7 @@ script's params.
 
 ### When there is no script
 
-Choose **fx** in SELECT. On the MIX page, turn the `in` fader up. Press **E1**
+Choose **fx** in SELECT. On the MIX page, turn the `in` fader up. Turn **E1**
 until RACK is selected, then load effects as above. See
 [The fx script](#the-fx-script-a-mixing-console).
 
@@ -503,8 +503,12 @@ The files are in `dust/audio/fx/mixes`, named after the tape. You can play them 
 FILE page. If your mix is louder than full scale, the file still holds all of it: turn
 it down in your audio program and nothing is clipped.
 
-The tape's settings are also in PARAMETERS > EDIT > tape, and you can map most of them
-to MIDI. [docs/TAPE_CONTROLS.md](docs/TAPE_CONTROLS.md#midi) lists which ones.
+**MIDI.** You can work the whole tape from a MIDI controller. PARAMETERS > EDIT has two
+groups for it: **tape** has the settings, for knobs and faders, and **tape buttons** has
+everything you can press, such as play, record, lift, drop, undo and the track to record
+to. Map them in PARAMETERS > MAP. Your controller's buttons have to send CC messages, not
+notes, and be set to momentary.
+[docs/TAPE_CONTROLS.md](docs/TAPE_CONTROLS.md#midi) lists them all.
 
 ### TRACKS
 

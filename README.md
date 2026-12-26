@@ -238,7 +238,7 @@ script: load the **fx** script below for those.
 
 In addition to the mod, the script installs **fx** in SELECT. It turns the rack into a mixing
 console for norns' audio inputs or a sound file, while no other script is running.
-It needs the mod to be enabled. Press E1 to navigate between its five pages.
+It needs the mod to be enabled. Turn E1 to move between its five pages.
 
 **MIX** has a strip for each level the rack has, with the rack's meters:
 
@@ -356,8 +356,10 @@ long that piece is. The tape runs on underneath, so it comes back in time.
 - `save mix as file` in the menu plays the tape and saves what you hear, effects
   included, as a stereo WAV in `dust/audio/fx/mixes`. With the loop on it saves
   the loop, at its exact length.
-- The settings are also in PARAMETERS > EDIT > tape. Most can be mapped to MIDI;
-  `docs/TAPE_CONTROLS.md` lists which, and compares the controls with the OP-1's.
+- The whole tape can be worked from a MIDI controller. The settings are in
+  PARAMETERS > EDIT > tape and the actions in `tape buttons`; map them in
+  PARAMETERS > MAP. `docs/TAPE_CONTROLS.md` lists them all, and compares the
+  controls with the OP-1's.
 
 Notes:
 

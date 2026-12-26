@@ -1585,6 +1585,108 @@ from_sc("playing", 0) params:set("fxh_tape_scrub", 1) enc(2, 1)
 check("nor when that is off", not engine_called("tape_scrub") and near(Tape.at, 6.75))
 params:set("fxh_tape_scrub", 2)
 
+-- MIDI buttons: what norns does with a mapped controller, down and up
+local function press(id) params:delta("fxh_tape_" .. id, 1) params:delta("fxh_tape_" .. id, 0) end
+do
+  local first, buttons = params.lookup["fxh_tape_buttons"], {}
+  local group = params.params[first]
+  local fits = true
+  for i = first + 1, first + group.n do
+    local p = params.params[i]
+    buttons[p.id] = true
+    fits = fits and p.t == params.tBINARY and p.save == false
+  end
+  check("the buttons are all mappable, not in PSETs, and in one group", fits and buttons.fxh_tape_play and buttons.fxh_tape_save_mix
+    and (params.params[first + group.n + 1] == nil or not tostring(params.params[first + group.n + 1].id):find("^fxh_tape")))
+  local tape = params.params[params.lookup["fxh_tape"]]
+  check("and the tape's own group ends where they begin", params.lookup["fxh_tape"] + tape.n + 1 == first)
+end
+Tape.spans = { { { 10, 20 } }, { { 12, 22 } }, {}, {} }
+Tape.at = 15
+engine_calls = {}
+params:bang()
+check("a bang of all params presses none", spans(1) == "10-20" and Tape.at == 15 and not engine_called("tape_lift") and not engine_called("tape_undo"))
+press("pick_5")
+check("a button chooses the track, and it stays", params:string("fxh_tape_target") == "1+2")
+engine_calls = {}
+press("lift")
+check("lift, once for a press and its release", #engine_calls == 1 and engine_called("tape_lift", 1) and spans(1) == "" and spans(2) == "")
+done()
+press("pick_4")
+engine_calls = {}
+press("drop")
+check("drop does not merge", not engine_called("tape_drop") and Tape.note:find("stereo") ~= nil)
+press("merge")
+check("merge drop does", engine_called("tape_drop", 4) and engine_calls[1][5] == 1)
+done()
+press("undo") done()
+check("undo", spans(4) == "")
+press("pick_1") Tape.at = 40
+press("lift_all")
+check("lift all finds nothing there", Tape.note:find("no recording") ~= nil)
+Tape.spans[1], Tape.at = { { 10, 20 } }, 15
+press("split")
+check("split, and again to join", spans(1) == "10-15 15-20")
+press("split")
+check("which joins", spans(1) == "10-20")
+engine_calls = {}
+press("slide_next") press("slide_next")
+check("slide waits for the presses to stop", near(Tape.sliding.by, 0.02) and #engine_calls == 0)
+run_clocks()
+check("and then puts the take down once", #engine_calls == 1 and engine_called("tape_slide", 1) and spans(1) == "10.02-20.02" and not Tape.sliding)
+done()
+press("slide_prev") press("rewind")
+check("another button puts it down first", not Tape.sliding and spans(1) == "10.01-20.01" and Tape.at == 0)
+done()
+press("last")
+check("to the end of the last take", near(Tape.at, 20.01))
+press("prev")
+check("without a grid a jump is a second", near(Tape.at, 19.01))
+params:set("fxh_tape_tempo", 60) params:set("fxh_tape_grid", 3)
+press("next")
+check("with one it goes to the next line", near(Tape.at, 20))
+press("prev") press("prev")
+check("and back from line to line", near(Tape.at, 18))
+from_sc("playing", 1) Tape.at = 18.1
+press("prev")
+check("also just after a line while it plays", near(Tape.at, 17))
+run_clocks()
+from_sc("playing", 0)
+params:set("fxh_tape_grid", 1) params:set("fxh_tape_tempo", 90)
+params:set("fxh_tape_loop", 1)
+press("loop_flip")
+check("the loop stays on when the button is let go", params:get("fxh_tape_loop") == 2)
+Tape.at = 10 press("loop_in") Tape.at = 12 press("loop_out") press("loop_next")
+check("loop points at the head, and the loop moved on", near(params:get("fxh_tape_loop_start"), 12) and near(params:get("fxh_tape_loop_end"), 14))
+press("loop_prev") press("loop_flip")
+check("and back, and off", near(params:get("fxh_tape_loop_start"), 10) and params:get("fxh_tape_loop") == 1)
+press("turn")
+check("a button turns the tape round", params:get("fxh_tape_reverse") == 2 and engine_called("tape_speed", -1))
+press("turn")
+Tape.spans[1], Tape.at = { { 10, 20 } }, 15
+engine_calls = {}
+press("copy")
+check("copy leaves the take", engine_called("tape_lift", 1) and spans(1) == "10-20")
+done()
+press("erase")
+check("erase", engine_called("tape_erase", 1) and spans(1) == "")
+done()
+from_sc("recording", 1, 3)
+engine_calls = {}
+for _, id in ipairs({ "lift", "drop", "merge", "lift_all", "split", "slide_next", "undo", "erase", "save_mix", "rewind", "last", "prev", "next", "loop_next" }) do press(id) end
+check("none of them gets in the way of a take", #engine_calls == 0 and Tape.recording and not Tape.sliding)
+from_sc("recording", 0) from_sc("playing", 0)
+Tape.spans = { { { 5, 9 } }, {}, {}, {} }
+engine_calls = {}
+press("save_mix")
+check("a button saves the mix", engine_called("tape_mix") and Tape.mixing)
+from_sc("mixing", 1) from_sc("playing", 1)
+engine_calls = {}
+press("play")
+check("and play / stop calls it off, as K2 does", engine_called("tape_mix", "") and not engine_called("tape_stop"))
+from_sc("playing", 0) from_sc("mixing", 0)
+run_clocks()
+
 -- the mix as a file
 Tape.spans = { { { 5, 9 } }, { { 12, 16 } }, { { 1, 2 } }, { { 3, 20 } } }
 params:set("fxh_tape_mute_3", 1) params:set("fxh_tape_return_4", 1)
