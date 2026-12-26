@@ -30,6 +30,7 @@ FxTape {
 	var <playing = false, <recording = false, <position = 0;
 	var <waiting = false;             // armed: a take starts with the first sound
 	var <undoTracks;
+	var <colour = \none, tone;       // see defName; tone: control name -> value
 	var <clip, <clipFrames = 0, editing = false;   // clip: a buffer per track
 	var <>onEvent;                    // function of (event, value ...)
 	var <>fade = 0.02, <>punch = 0.01;
@@ -52,20 +53,29 @@ FxTape {
 	}
 
 	*addDefs { |server|
-		SynthDef(\fxTapePlay, { |out, direct, pos, start, frames, loop = 0, lo = 0, hi = 1, gate = 1, fade = 0.02,
-			wait = 0, thresh = 0.01|
+		// each in three versions: clean, and coloured by a tape machine or by a
+		// disc recorder (see tone)
+		[\none, \tape, \disc].do { |colour|
+		SynthDef(this.defName(\fxTapePlay, colour), { |out, direct, pos, start, frames, loop = 0, lo = 0, hi = 1, gate = 1, fade = 0.02,
+			wait = 0|
 			var env = EnvGen.kr(Env.asr(fade, 1, fade, \sine), gate, doneAction: 2);
 			// Phasor begins at its lower bound and an Impulse at time zero is
 			// no edge to it, so it is sent to `start` two samples in
 			var go = Sweep.ar(0, SampleRate.ir) > 1.5;
-			// waiting for a signal, the tape stands still until the main bus is
-			// louder than thresh; heard here one block late
-			var run = max(1 - wait, SetResetFF.ar(FxTape.over(InFeedback.ar(out, 2), thresh)));
+			// waiting for a signal, the tape stands still until the record synth
+			// has heard it; its word arrives here one block late. This synth must
+			// not listen for itself: ahead of the rack it can hear a source that
+			// the rack makes quieter or later.
+			var run = max(1 - wait, SetResetFF.ar(InFeedback.ar(pos + 2) > 0.5));
 			var end = Select.kr(loop, [frames, hi]);
 			var ph = Phasor.ar(go, K2A.ar(1) * run, lo * loop, Select.kr(loop, [1e9, hi]), start);
 			// a short dip hides the jump at the loop's ends and the tape's end
 			var edge = ((end - ph) / 128).clip(0, 1) * max(1 - loop, ((ph - lo) / 128).clip(0, 1));
-			var sig = \bufs.ir(0 ! 4).collect { |b| BufRd.ar(1, b, ph, 0, 1) };
+			var sig = switch(colour,
+				\tape, { this.reproduce(\bufs.ir(0 ! 4), ph) },
+				\disc, { this.decode(\bufs.ir(0 ! 4), ph) },
+				{ \bufs.ir(0 ! 4).collect { |b| BufRd.ar(1, b, ph, 0, 1) } }
+			);
 			var pan = Lag.kr(\pan.kr(0 ! 4), 0.03);
 			var ended = A2K.kr(ph) >= end * (1 - loop);
 			sig = sig * edge * env * Slew.ar(run, 300, 300) * Lag.kr(\level.kr(1 ! 4), 0.03);
@@ -81,20 +91,25 @@ FxTape {
 		}).send(server);
 
 		[1, 2].do { |n|
-			SynthDef("fxTapeRec" ++ n, { |in, pos, frames, add = 0, gate = 1, fade = 0.01,
+			SynthDef(this.defName("fxTapeRec" ++ n, colour), { |in, pos, frames, add = 0, gate = 1, fade = 0.01,
 				wait = 0, thresh = 0.01|
 				var ph = In.ar(pos);
 				var env = EnvGen.ar(Env.asr(fade, 1, fade, \lin), gate, doneAction: 2) * (ph < frames);
 				var sig = In.ar(in, 2);
 				var run = max(1 - wait, SetResetFF.ar(FxTape.over(sig, thresh)));
+				Out.ar(pos + 2, run * wait);
 				env = env * Slew.ar(run, 300, 300);
-				SendReply.kr(HPZ1.kr(A2K.kr(run)) * wait > 0, '/fxTapeStart', A2K.kr(ph));
+				SendReply.kr(HPZ1.kr(A2K.kr(run)) * wait > 0, '/fxTapeStart', [0, A2K.kr(ph)]);
+				// where the take ends, its fade included
+				SendReply.kr(HPZ1.kr(gate) < 0, '/fxTapeStart', [1, A2K.kr(ph) + (fade * SampleRate.ir)]);
 				if(n == 1) { sig = [sig.sum * 0.5] };
+				sig = switch(colour, \tape, { this.magnetise(sig) }, \disc, { this.encode(sig) }, { sig });
 				\bufs.ir(0 ! n).asArray.do { |b, i|
 					var old = BufRd.ar(1, b, ph, 0, 1);
 					BufWr.ar((old * (1 - (env * (1 - Lag.kr(add, 0.02))))) + (sig[i] * env), b, ph, 0);
 				};
 			}).send(server);
+		};
 		};
 
 		// The two seams around a piece of tape that is replaced: from what is on
@@ -122,6 +137,82 @@ FxTape {
 		}).send(server);
 	}
 
+	*defName { |name, colour| ^(name ++ (tape: "Tone", disc: "Disc").atFail(colour, "")).asSymbol }
+
+	// What a machine does is set by named controls, sent as they are by the
+	// Lua side (machines.lua), which knows the machines and their calibration.
+	//
+	// Playback, not on the tape itself: speed errors, dropouts, crosstalk,
+	// hiss, head bump and bandwidth.
+	*reproduce { |bufs, ph|
+		// Speed errors move the place that is read, in samples around the true
+		// one, rather than a delay line's tap: nothing is late, and nothing is
+		// missing when the tape starts. The whole part goes into the index and
+		// the fraction into the interpolation, as an index of some millions has
+		// no bits left for a fraction.
+		var wow = (SinOsc.kr(0.55 + LFNoise2.kr(0.2, 0.1), 0, 0.7) + LFNoise2.kr(0.9, 0.5)) * \wow.kr(0);
+		var flutter = (SinOsc.kr(7.1, 0, 0.6) + SinOsc.kr(11.3, 0, 0.25) + LFNoise2.kr(18, 0.3)) * \flutter.kr(0);
+		// still: see FxTape.printing
+		var off = K2A.ar((wow + flutter) * (1 - Lag.kr(\still.kr(0), 0.02)));
+		var whole = off.floor, f = off - whole;
+		var weights = [
+			f * ((f * (1 - (f * 0.5))) - 0.5),
+			1 + (f * f * ((f * 1.5) - 2.5)),
+			f * (0.5 + (f * (2 - (f * 1.5)))),
+			f * f * ((f * 0.5) - 0.5)
+		];
+		var sig = bufs.collect { |b|
+			weights.collect { |w, i| BufRd.ar(1, b, ph + whole + (i - 1), 0, 1) * w }.sum;
+		};
+		sig = sig * (1 - (Decay2.kr(Dust.kr(\drops.kr(0) ! 4), 0.008, 0.07) * 1.2).min(0.9));
+		sig = sig + ([sig[1], sig[0] + sig[2], sig[1] + sig[3], sig[2]] * \xtalk.kr(0));
+		sig = sig + WhiteNoise.ar(\hiss.kr(0) ! 4);
+		sig = BPeakEQ.ar(sig, \bumpFreq.kr(60), 1.2, \bump.kr(0));
+		^LPF.ar(sig, \playLp.kr(20000));
+	}
+
+	// Recording, which stays on the tape: level, saturation between a treble
+	// boost and its inverse, bias and bandwidth. Quiet sounds keep their level.
+	*magnetise { |sig|
+		var gain = \recGain.kr(1), drive = \drive.kr(0.5), bend = \asym.kr(0).tanh;
+		var emph = \emph.kr(0);
+		sig = BHiShelf.ar(sig * gain, 5000, 1, emph);
+		sig = ((sig * drive + \asym.kr(0)).tanh - bend) / (drive * (1 - bend.squared));
+		sig = BHiShelf.ar(sig, 5000, 1, \tilt.kr(0) - emph) / gain;
+		^LPF.ar(HPF.ar(sig, \low.kr(15)), \recLp.kr(20000));
+	}
+
+	// A disc plays what is on it, except where it cannot be read: then the last
+	// frame repeats, as the player has nothing else. All tracks skip together:
+	// there is one laser.
+	*decode { |bufs, ph|
+		var frame = 2048, fade = 48;
+		// longer than the longest skip; no other one starts meanwhile
+		var busy = Trig1.ar(Dust.ar(\skips.kr(0)) * (1 - \still.kr(0)), 0.5);
+		var count = Latch.ar(LFNoise0.ar(20).range(1, \stuck.kr(3)).round, busy);
+		var t = Sweep.ar(busy, SampleRate.ir) - fade;
+		// still: a track that is printed onto itself must be read as it is, also
+		// when that begins in the middle of a skip
+		var skipping = busy * (\still.kr(0) < 0.5);
+		var inside = skipping * (t >= 0) * (t < (count * frame));
+		// every jump is hidden in a short dip
+		var dip = ((t - t.round(frame)).abs / fade).min(1);
+		var near = skipping * (t < (count * frame + fade));
+		var at = ph - (inside * ((t / frame).floor + 1) * frame);
+		^bufs.collect { |b| BufRd.ar(1, b, at, 0, 1) } * (1 - (near * (1 - dip)));
+	}
+
+	// Recording to disc: a hard ceiling, and lossy coding, imitated by what it
+	// does to the ear: two bands, each as coarse as its own loudness hides.
+	*encode { |sig|
+		var gain = \recGain.kr(1), low;
+		sig = LPF.ar(LPF.ar((sig * gain).clip2(1), \recLp.kr(16000)), \recLp.kr(16000));
+		low = LPF.ar(sig, 3500);
+		^([[low, \coarse.kr(0.02)], [sig - low, \coarseHigh.kr(0.1)]].collect { |band|
+			band[0].round((Amplitude.ar(band[0], 0.001, 0.05) * band[1]).max(1e-6));
+		}.sum / gain);
+	}
+
 	// is either side of a stereo signal louder than thresh?
 	*over { |sig, thresh| ^max(sig[0].abs, sig[1].abs) > thresh }
 
@@ -132,9 +223,11 @@ FxTape {
 		levels = 1 ! 4;
 		pans = 0 ! 4;
 		returns = 2 ! 4;
+		tone = IdentityDictionary.new;
 		armed = [];
 		dirty = [];
-		posBus = Bus.audio(server, 2);
+		// two slots, each a position and the record synth's word to start
+		posBus = Bus.audio(server, 4);
 		directBus = Bus.audio(server, 2);
 		head = Group.new(FxRack.group, \addBefore);
 		directSynth = Synth.new(\fxTapeDirect, [\in, directBus, \out, FxRack.mainBus],
@@ -147,7 +240,11 @@ FxTape {
 			};
 		}, '/fxTape', server.addr);
 		startResponder = OSCFunc({ |msg|
-			if(recSynth.notNil and: { msg[1] == recSynth.nodeID }) { this.started(msg[3]) };
+			if(recSynth.notNil and: { msg[1] == recSynth.nodeID }) {
+				if(msg[3] == 0) { this.started(msg[4]) } {
+					this.event(\punched, msg[4].min(frames) / server.sampleRate);
+				};
+			};
 		}, '/fxTapeStart', server.addr);
 		inputResponder = OSCFunc({ |msg|
 			if(msg[1] == directSynth.nodeID) { this.event(\input, *msg[3..5]) };
@@ -224,13 +321,13 @@ FxTape {
 		slot = 1 - slot;
 		server.makeBundle(nil, {
 			old !? { old.set(\gate, 0) };
-			playSynth = Synth.new(\fxTapePlay, [
+			playSynth = Synth.new(this.class.defName(\fxTapePlay, colour), [
 				\out, FxRack.mainBus, \direct, directBus, \pos, posBus.index + slot,
 				\bufs, bufs.collect(_.bufnum), \start, start, \frames, frames,
 				\loop, loop, \lo, loopStart, \hi, loopEnd, \fade, fade,
 				\level, levels, \pan, pans,
-				\wait, thresh.notNil.binaryValue, \thresh, thresh ? 1
-			] ++ this.routes, head, \addToTail);
+				\wait, thresh.notNil.binaryValue
+			] ++ this.routes ++ tone.asPairs, head, \addToTail);
 		});
 		if(thresh.isNil) { playing = true; this.event(\playing, 1) };
 	}
@@ -257,11 +354,11 @@ FxTape {
 			recTracks = armed;
 			recording = thresh.isNil;
 			waiting = thresh.notNil;
-			synth = Synth.new("fxTapeRec" ++ recTracks.size, [
+			synth = Synth.new(this.class.defName("fxTapeRec" ++ recTracks.size, colour), [
 				\in, FxRack.mainBus, \pos, posBus.index + slot, \frames, frames,
 				\bufs, recTracks.collect { |t| bufs[t - 1].bufnum }, \add, this.adding, \fade, punch,
 				\wait, thresh.notNil.binaryValue, \thresh, thresh ? 1
-			], directSynth, \addBefore);
+			] ++ tone.asPairs, directSynth, \addBefore);
 			this.reroute;
 		});
 		recSynth = synth;
@@ -484,14 +581,32 @@ FxTape {
 
 	// Adding to a track that plays through the rack would double it, so such
 	// a take always replaces.
-	adding {
-		^if(recTracks.notNil and: { recTracks.any { |t| returns[t - 1] == 1 } }) { 0 } { add };
+	adding { ^if(this.printing) { 0 } { add } }
+
+	// Is a track recorded onto itself through the rack? Then the tape has to
+	// run true: with speed errors the play head would at times fall behind the
+	// record head and pick up what has just been replaced.
+	printing { ^recTracks.notNil and: { recTracks.any { |t| returns[t - 1] == 1 } } }
+
+	// a control of the machine; see *reproduce and *magnetise
+	setTone { |key, value|
+		tone[key] = value;
+		playSynth !? { playSynth.set(key, value) };
+		recSynth !? { recSynth.set(key, value) };
+	}
+
+	colour_ { |kind|
+		if(kind == colour) { ^this };
+		colour = kind;
+		// the other version of the synth takes over, which ends a take
+		if(playing) { this.play };
 	}
 
 	routes {
 		// a track being replaced is heard as it is recorded, not as it was
 		var hush = if(recording and: { this.adding == 0 }) { recTracks } { [] };
 		^[
+			\still, ((recording or: { waiting }) and: { this.printing }).binaryValue,
 			\toRack, returns.collect { |r| (r == 1).binaryValue },
 			\toDirect, returns.collect { |r, i| ((r == 2) and: { hush.includes(i + 1).not }).binaryValue }
 		];

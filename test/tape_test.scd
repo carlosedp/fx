@@ -45,6 +45,7 @@ fork { try {
 	}).send(s);
 	// stands in for an effect in the rack
 	SynthDef(\tapeHalf, { ReplaceOut.ar(0, In.ar(0, 2) * 0.5) }).send(s);
+	SynthDef(\tapeLate, { ReplaceOut.ar(0, In.ar(0, 2) * (Sweep.ar(0, 1) > 0.4)) }).send(s);
 	SynthDef(\tapeCap, { |buf| RecordBuf.ar(In.ar(0, 2), buf, loop: 0, doneAction: 2) }).send(s);
 	s.sync;
 
@@ -241,6 +242,23 @@ fork { try {
 	x = d.detectIndex { |v| v.abs > 0.02 } - 14400;
 	check.("from where the tape stood, on the first sound (% samples in)".format(x), (x >= 0) and: { x < 480 }
 		and: { peak.(d, 0, 14399) == 0 });
+	// the source fades out longer than the take, so its last sample is the take's
+	x = (last.(\punched)[1] * 48000) - (d.size - 1 - d.reverse.detectIndex { |v| v.abs > 1e-7 });
+	check.("and tells exactly where it ended (off by % samples)".format(x.round), x.abs < 200);
+	tape.undo;
+	settle.();
+	// the source comes before the tape's own synths, and the rack holds it back
+	tape.record(0.3, 0.05);
+	0.2.wait;
+	x = Synth(\tapeLate, [], FxRack.postGroup, \addBefore);
+	src = Synth(\tapeSrc, [], RootNode(s), \addToHead);
+	0.7.wait;
+	tape.stop;
+	src.set(\gate, 0);
+	x.free;
+	settle.();
+	x = (track.(3).detectIndex { |v| v.abs > 0.02 } ? 0) - 14400;
+	check.("a sound the rack holds back does not start the tape early (% samples in)".format(x), (x >= 0) and: { x < 480 });
 	tape.undo;
 	settle.();
 	tape.play(0);
@@ -275,6 +293,127 @@ fork { try {
 	tape.undo;
 	settle.();
 	tape.add = 0;
+
+	// machines: a quiet tone keeps its level, a loud one is squashed
+	src.set(\gate, 0);
+	tape.colour = \tape;
+	[\drive, 1.5, \asym, 0.1, \emph, 4, \recLp, 15000, \low, 30].pairsDo { |k, v| tape.setTone(k, v) };
+	x = [0.02, 0.8].collect { |amp|
+		src = Synth(\tapeSrc, [\amp, amp, \freq, 330], FxRack.group, \addBefore);
+		tape.arm([3, 4]);
+		tape.play(0);
+		tape.record;
+		0.5.wait;
+		tape.stop;
+		src.set(\gate, 0);
+		settle.();
+		c = track.(3);
+		peak.(c, 9600, 19200) / amp;
+	};
+	check.("a machine keeps quiet sounds (%) and saturates loud ones (%)".format(*x.round(0.01)),
+		(x[0] - 1).abs < 0.12 and: { x[1] < 0.8 });
+	check.("without clicks (step %)".format(maxStep.(c).round(0.001)), maxStep.(c) < 0.08);
+	tape.setTrack(3, \return, 1);
+	tape.setTrack(4, \return, 0);
+	// what the tape plays, by bouncing it to track 1 with a clean record side
+	y = { |...pairs|
+		pairs.pairsDo { |k, v| tape.setTone(k, v) };
+		[\drive, 0.01, \asym, 0, \emph, 0, \recLp, 20000, \low, 5].pairsDo { |k, v| tape.setTone(k, v) };
+		tape.arm([1]);
+		tape.play(0);
+		tape.record;
+		0.5.wait;
+		tape.stop;
+		settle.();
+		track.(1);
+	};
+	d = y.();
+	x = differs.(c, d, 1, 9600, 19200);
+	check.("a machine with everything at zero plays the tape in place (error %)".format(x.round(0.001)), x < 0.09);
+	first = y.(\wow, 40, \flutter, 2);
+	x = differs.(d, first, 1, 4800, 19200);
+	check.("wow moves it about (difference %)".format(x.round(0.01)), x > 0.1 and: { maxStep.(first) < 0.08 });
+	tape.arm([3]);
+	tape.play(0);
+	0.1.wait;
+	tape.record;
+	0.4.wait;
+	tape.stop;
+	settle.();
+	x = differs.(c, track.(3), 1, 9600, 19200);
+	check.("but not a track that is printed onto itself (error %)".format(x.round(0.001)), x < 0.09);
+	tape.setTrack(3, \return, 0);
+	tape.setTrack(4, \return, 0);
+	tape.erase([2]);
+	settle.();
+	tape.setTrack(2, \return, 1);
+	first = y.(\wow, 0, \flutter, 0, \hiss, 0.01);
+	check.("a blank track hisses (peak %)".format(peak.(first, 9600, 19200).round(0.001)),
+		(peak.(first, 9600, 19200) > 0.001) and: { peak.(first, 9600, 19200) < 0.02 });
+	[1, 2, 3, 4].do { |t| tape.setTrack(t, \return, 2) };
+	tape.setTone(\hiss, 0);
+
+	// the disc: coded on recording, and it skips
+	src = Synth(\tapeSrc, [\freq, 330], FxRack.group, \addBefore);
+	tape.colour = \disc;
+	tape.arm([3, 4]);
+	tape.play(0);
+	tape.record;
+	0.5.wait;
+	tape.stop;
+	settle.();
+	c = track.(3);
+	check.("the disc keeps the level (peak %) and does not click (step %)".format(peak.(c, 9600, 19200).round(0.001), maxStep.(c).round(0.001)),
+		(peak.(c, 9600, 19200) - 0.2).abs < 0.02 and: { maxStep.(c) < 0.03 });
+	src.set(\amp, 0.8);
+	tape.setTone(\recGain, 4);
+	tape.play(0);
+	tape.record;
+	0.5.wait;
+	tape.stop;
+	src.set(\gate, 0);
+	settle.();
+	x = peak.(track.(3), 9600, 19200);
+	check.("but it has a hard ceiling (%)".format(x.round(0.01)), x < 0.32);
+	tape.undo;
+	settle.();
+	tape.setTone(\recGain, 1);
+	tape.setTrack(3, \return, 1);
+	tape.setTrack(4, \return, 0);
+	y = {
+		[\coarse, 0, \coarseHigh, 0, \recLp, 20000].pairsDo { |k, v| tape.setTone(k, v) };
+		tape.arm([1]);
+		tape.play(0);
+		tape.record;
+		0.5.wait;
+		tape.stop;
+		settle.();
+		track.(1);
+	};
+	x = differs.(c, y.(), 1, 9600, 19200);
+	check.("a good disc plays in place (error %)".format(x.round(0.001)), x < 0.05);
+	tape.setTone(\skips, 30);
+	d = y.();
+	// no skip is over before 1000, and one ends the search for others for 0.5 s
+	x = differs.(c, d, 1, 1000, 19200);
+	check.("a bad one skips (difference %) without clicks (step %, peak %, whole track %)".format(x.round(0.01), maxStep.(d).round(0.001),
+		peak.(d, 0, 19200).round(0.001), peak.(d).round(0.001)),
+		x > 0.1 and: { maxStep.(d) < 0.03 } and: { peak.(d, 0, 19200) < 0.22 });
+	// a skip is under way when the take begins
+	tape.setTone(\skips, 1000);
+	tape.setTone(\stuck, 8);
+	tape.arm([3]);
+	tape.play(0);
+	0.1.wait;
+	tape.record;
+	0.4.wait;
+	tape.stop;
+	settle.();
+	x = differs.(c, track.(3), 1, 9600, 19200);
+	check.("but not on a track that is printed onto itself (error %)".format(x.round(0.001)), x < 0.05);
+	[3, 4].do { |t| tape.setTrack(t, \return, 2) };
+	tape.colour = \none;
+	src = Synth(\tapeSrc, [\amp, 0.1, \freq, 330], FxRack.group, \addBefore);
 
 	tape.setLoop(1, 0.5, 0.8);
 	tape.play(0);

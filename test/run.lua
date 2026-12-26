@@ -1248,8 +1248,8 @@ local function menu(row)
   if Tape.name then enc(3, -1) for _ = 1, 6 do enc(3, -1) end end
   tap(3)
   local opened = TapeView.deck.in_menu()
-  local order = { "load", "new", "length", "mode", "starts", "level", "loop in", "loop out", "track", "copy", "erase", "rename", "delete" }
-  for _ = 1, 13 do enc(2, -1) end
+  local order = { "load", "new", "length", "machine", "wear", "calibrate", "mode", "starts", "level", "loop in", "loop out", "track", "copy", "erase", "rename", "delete" }
+  for _ = 1, 16 do enc(2, -1) end
   for _, name in ipairs(order) do
     if name == row then break end
     enc(2, 1)
@@ -1311,6 +1311,11 @@ check("K3 again ends the take", engine_called("tape_rec", 0))
 from_sc("recording", 0)
 from_sc("pos", 15, 0, 0, 0, 0)
 check("and the part with it", spans(3) == "12.5-14")
+from_sc("punched", 14.05)
+check("which ends where SC stopped writing", spans(3) == "12.5-14.05" and spans(4) == "12.5-14.05")
+from_sc("punched", 20)
+check("once", spans(3) == "12.5-14.05")
+Tape.spans[3], Tape.spans[4] = { { 12.5, 14 } }, { { 12.5, 14 } }
 key(1, 1) key(3, 1)
 check("nothing to undo until SC has saved a take", not engine_called("tape_undo"))
 from_sc("undo", 1)
@@ -1457,6 +1462,56 @@ run_clocks()
 from_sc("playing", 0)
 check("the play param follows SC when the tape stops", params:get("fxh_tape_play") == 0)
 
+-- machines
+local function tone(key)
+  local value
+  for _, c in ipairs(engine_calls) do if c[1] == "tape_tone" and c[2] == key then value = c[3] end end
+  return value
+end
+engine_calls = {}
+menu("calibrate") tap(3)
+check("a clean tape has nothing to calibrate", TapeView.deck.in_menu() and pcall(redraw))
+tap(2)
+menu("machine") enc(3, 1)
+check("a machine colours the tape", params:string("fxh_tape_machine") == "studio" and engine_called("tape_colour", "tape")
+  and tone("wow") > 0 and tone("playLp") == 19000)
+local studio_wow, studio_hiss = tone("wow"), tone("hiss")
+engine_calls = {}
+enc(3, 2)
+check("each its own way", params:string("fxh_tape_machine") == "cassette" and tone("wow") > studio_wow
+  and tone("hiss") > studio_hiss and tone("playLp") < 19000 and not engine_called("tape_colour"))
+local new_wow, new_high = tone("wow"), tone("playLp")
+enc(2, 1) enc(3, 20)
+check("wear makes it worse", near(params:get("fxh_tape_wear"), 40) and tone("wow") > new_wow * 3
+  and tone("playLp") < new_high and tone("drops") > 0.4 and pcall(redraw))
+engine_calls = {}
+enc(2, 1) tap(3)
+enc(3, 4)
+check("calibration has a menu of its own", TapeView.deck.in_menu() and params:get("fxh_tape_cal_level") == 2
+  and near(tone("recGain"), util.dbamp(2)) and tone("wow") == nil and pcall(redraw))
+for _ = 1, 9 do enc(2, 1) end tap(3)
+check("which can be put back as built", params:get("fxh_tape_cal_level") == 0 and tone("recGain") == 1 and TapeView.deck.in_menu())
+params:set("fxh_tape_cal_speed", 1)
+tap(2)
+check("K2 leaves it for the tape menu", TapeView.deck.in_menu())
+tap(2)
+check("and that for the deck", not TapeView.deck.in_menu())
+engine_calls = {}
+params:set("fxh_tape_machine", 5)
+check("the minidisc codes and skips instead", engine_called("tape_colour", "disc") and tone("coarse") > 0
+  and tone("skips") > 0 and tone("wow") == nil)
+menu("calibrate") tap(3) enc(2, 1)
+enc(3, 1)
+check("and has settings of its own", params:string("fxh_tape_cal_mode") == "long" and tone("recLp") == 14500 and pcall(redraw))
+for _ = 1, 5 do enc(2, 1) end tap(3) tap(2) tap(2)
+check("put back as built with the rest", params:get("fxh_tape_cal_mode") == 1 and not TapeView.deck.in_menu())
+params:set("fxh_tape_cal_speed", 1)
+for _, name in ipairs({ 2, 3, 5, 4 }) do
+  params:set("fxh_tape_machine", name)
+  Tape.at = 20
+  check("the deck draws machine " .. name, pcall(redraw))
+end
+
 -- TRACKS
 enc(1, 1)
 enc(2, 1)
@@ -1482,10 +1537,14 @@ from_sc("ready", 1, tapes .. "two/")
 check("another tape starts with a mix of its own, unmuted", Tape.name == "two" and not Tape.muted[2]
   and params:string("fxh_tape_return_2") == "direct" and spans(1) == "")
 menu("new") tap(3)
+check("and on the machine that was there", params:string("fxh_tape_machine") == "cassette")
+params:set("fxh_tape_machine", 1)
+params:set("fxh_tape_wear", 0)
 check("a name in use is refused", Tape.name == "two" and Tape.note == "two exists")
 picked = "one  1:00"
 menu("load") tap(3)
 check("each tape brings its mix, loop and parts back", Tape.name == "one" and params:string("fxh_tape_return_2") == "rack"
+  and params:string("fxh_tape_machine") == "cassette" and near(params:get("fxh_tape_wear"), 40) and params:get("fxh_tape_cal_speed") == 1
   and params:get("fxh_tape_pan_4") == 1 and near(params:get("fxh_tape_loop_start"), 30) and spans(1) == "30-40")
 from_sc("ready", 1, tapes .. "one/")
 typed = "two"
@@ -1516,7 +1575,8 @@ check("then removes the tape and nothing else", not util.file_exists(tapes .. "t
 -- a tape made before the recorded parts were kept
 os.execute("mkdir -p " .. tapes .. "old && touch " .. tapes .. "old/2.wav")
 local old = io.open(tapes .. "old/tape.lua", "w") old:write("return {{length=60}}") old:close()
-check("on an older tape a track with a file is shown whole", Tape.open("old") and spans(2) == "0-60" and spans(1) == "")
+check("on an older tape a track with a file is shown whole", Tape.open("old") and spans(2) == "0-60" and spans(1) == ""
+  and params:string("fxh_tape_machine") == "clean" and params:get("fxh_tape_wear") == 0)
 -- too long for the memory there is
 local real_open = io.open
 io.open = function(path, ...)

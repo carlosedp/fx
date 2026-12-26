@@ -9,6 +9,7 @@
 
 local Meter = require 'fx/lib/meter'
 local Player = require 'fx/lib/host/player'
+local Machines = require 'fx/lib/host/machines'
 
 local TRACKS = 4
 local LENGTHS = { 60, 180, 349 } -- seconds; SC counts samples up to 5:49
@@ -37,11 +38,13 @@ local Tape = {
   redraw = function() end, -- set by the script: something changed
 }
 
+local ending = nil     -- how far a take had come that has just ended
 local before = nil     -- spans of the last take's tracks before it, for undo
 local take_at = nil    -- how far the running take has been drawn
 local seek_clock = nil
 local doomed = nil     -- a tape to delete once SC has let go of it
 local loading = false  -- the mix is being set from tape.lua
+local sent = {}        -- the machine's controls as SC has them
 
 local function dir_of(name) return _path.audio .. "fx/tapes/" .. name .. "/" end
 local function exists(id) return params.lookup[id] ~= nil end
@@ -160,13 +163,40 @@ function Tape.save_mix()
     loop = params:get("fxh_tape_loop"),
     loop_start = params:get("fxh_tape_loop_start"),
     loop_end = params:get("fxh_tape_loop_end"),
+    machine = params:string("fxh_tape_machine"),
+    wear = params:get("fxh_tape_wear"),
+    calibration = {},
   }
+  for _, c in ipairs(Machines.calibration) do t.calibration[c[1]] = params:get("fxh_tape_cal_" .. c[1]) end
   for i = 1, TRACKS do
     t.returns[i] = params:get("fxh_tape_return_" .. i)
     t.levels[i] = params:get("fxh_tape_level_" .. i)
     t.pans[i] = params:get("fxh_tape_pan_" .. i)
   end
   tab.save(t, dir_of(Tape.name) .. "tape.lua")
+end
+
+-- the machine as SC should play it; only what changed is sent
+local function send_tone()
+  if loading then return end
+  local cal = {}
+  for _, c in ipairs(Machines.calibration) do cal[c[1]] = params:get("fxh_tape_cal_" .. c[1]) end
+  local tone, colour = Machines.tone(params:string("fxh_tape_machine"), cal, params:get("fxh_tape_wear") / 100)
+  for key, value in pairs(tone or {}) do
+    if sent[key] ~= value then
+      engine.tape_tone(key, value)
+      sent[key] = value
+    end
+  end
+  if sent.colour ~= colour then
+    engine.tape_colour(colour)
+    sent.colour = colour
+  end
+end
+
+--- Set the machine back to how it was built.
+function Tape.reset_calibration()
+  for _, c in ipairs(Machines.calibration) do params:lookup_param("fxh_tape_cal_" .. c[1]):set_default() end
 end
 
 local function send_loop()
@@ -187,10 +217,20 @@ local function load_mix(t)
     apply("fxh_tape_level_" .. i, t.levels and t.levels[i] or 1)
     apply("fxh_tape_pan_" .. i, t.pans and t.pans[i] or 0)
   end
+  -- a new tape goes on the machine that is there, an old one was clean
+  if not t.new then
+    params:set("fxh_tape_machine", tab.key(Machines.names, t.machine) or 1, true)
+    params:set("fxh_tape_wear", t.wear or 0, true)
+    for _, c in ipairs(Machines.calibration) do
+      local p = params:lookup_param("fxh_tape_cal_" .. c[1])
+      if t.calibration and t.calibration[c[1]] then p:set(t.calibration[c[1]], true) else p:set_default() end
+    end
+  end
   params:set("fxh_tape_loop", t.loop or 1, true)
   params:set("fxh_tape_loop_start", t.loop_start or 0, true)
   params:set("fxh_tape_loop_end", t.loop_end or t.length, true)
   loading = false
+  send_tone()
 end
 
 ----------------------------------------------------------------------------
@@ -209,7 +249,7 @@ function Tape.open(name)
   Tape.save_mix()
   Tape.name, Tape.length = name, t.length
   Tape.at, Tape.ready, Tape.can_undo = 0, false, false
-  before, take_at = nil, nil
+  before, take_at, ending = nil, nil, nil
   for i = 1, TRACKS do
     -- a tape from before the parts were kept: all of a track that has a file
     local whole = util.file_exists(dir_of(name) .. i .. ".wav") and { { 0, t.length } } or {}
@@ -239,7 +279,7 @@ function Tape.create(name, length)
   -- not util.make_dir, which does not quote: "tape 1" would make two
   -- directories. Tape.clean leaves nothing in a name that needs escaping.
   _norns.execute('mkdir -p "' .. dir_of(name) .. '"')
-  tab.save({ version = 1, length = length }, dir_of(name) .. "tape.lua")
+  tab.save({ version = 1, length = length, new = true }, dir_of(name) .. "tape.lua")
   return Tape.open(name)
 end
 
@@ -468,11 +508,22 @@ local events = {
     Tape.recording = a[1] == 1
     if Tape.recording then
       keep_spans(Tape.target())
-      take_at = tonumber(a[2]) or Tape.at
+      take_at, ending = tonumber(a[2]) or Tape.at, nil
     else
-      take_at = nil
+      take_at, ending = nil, take_at
     end
     show()
+  end,
+  -- the exact end of a take: positions come only 15 times a second
+  punched = function(a)
+    local to = tonumber(a[1])
+    if not ending or not to then return end
+    if params:get("fxh_tape_loop") == 2 and ending <= params:get("fxh_tape_loop_end") then
+      to = math.min(to, params:get("fxh_tape_loop_end"))
+    end
+    take_at = ending
+    extend_take(to)
+    take_at, ending = nil, nil
   end,
   waiting = function(a) Tape.waiting = a[1] == 1 show() end,
   busy = function(a) Tape.busy = a[1] == 1 end,
@@ -579,7 +630,7 @@ end
 
 function Tape.add_params()
   local seconds = controlspec.new(0, LENGTHS[#LENGTHS], 'lin', 0.01, 0, "s", 0.1 / LENGTHS[#LENGTHS])
-  params:add_group("fxh_tape", "tape", 23 + TRACKS * 4)
+  params:add_group("fxh_tape", "tape", 25 + #Machines.calibration + TRACKS * 4)
   trigger("fxh_tape_choose", "load tape...", Tape.choose)
   trigger("fxh_tape_new", "new tape...", Tape.ask_new)
   params:add_option("fxh_tape_length", "new tape length", { "1 min", "3 min", "5:49" }, 2)
@@ -609,6 +660,18 @@ function Tape.add_params()
   -- from here on what is kept with the tape, not in a PSET
   for _, id in ipairs({ "fxh_tape_loop", "fxh_tape_loop_start", "fxh_tape_loop_end" }) do
     params:set_action(id, send_loop)
+    params:set_save(id, false)
+  end
+  params:add_option("fxh_tape_machine", "machine", Machines.names, 1)
+  params:add_control("fxh_tape_wear", "wear", controlspec.new(0, 100, 'lin', 1, 0, "%", 2 / 100))
+  local tones = { "fxh_tape_machine", "fxh_tape_wear" }
+  for _, c in ipairs(Machines.calibration) do
+    local id = "fxh_tape_cal_" .. c[1]
+    if c[4] then params:add_option(id, c[2], c[3], c[4]) else params:add_control(id, c[2], c[3]) end
+    table.insert(tones, id)
+  end
+  for _, id in ipairs(tones) do
+    params:set_action(id, send_tone)
     params:set_save(id, false)
   end
   for i = 1, TRACKS do
@@ -654,8 +717,9 @@ end
 function Tape.reset()
   Tape.save_mix()
   if seek_clock then clock.cancel(seek_clock) end
-  seek_clock, doomed, before, take_at = nil, nil, nil, nil
+  seek_clock, doomed, before, take_at, ending = nil, nil, nil, nil, nil
   Tape.spans, Tape.muted, Tape.clip = { {}, {}, {}, {} }, {}, nil
+  sent = {}
   for name in pairs(events) do Meter.handle("/fx/tape/" .. name, nil) end
   Tape.name, Tape.length, Tape.at, Tape.note = nil, 0, 0, nil
   Tape.ready, Tape.playing, Tape.recording = false, false, false
