@@ -4,7 +4,7 @@ An fx rack and mixing console with recording for norns. Use send and insert effe
 
 fx v2 is not only a mod that adds fx capabilities to be used by other scripts but also it's a script by itself (launchable from SELECT > fx) which works as a standalone fx rack, mixing console and tape recorder which can be used to process audio from external inputs, softcut and audio files.
 
-This is v2, built for norns 3.x. It's an overhaul of the original sixolet fx v1. Do not install it alongside v1 in `dust/code/fx` as only one copy should be installed. v1 plugins and engines written for v1 still work. Please open an an issue if you encounter problems with compatibility.
+This is v2, built for norns 3.x. It's an overhaul of the original sixolet fx v1. Do not install it alongside v1 in `dust/code/fx` as only one copy should be installed. v1 plugins and engines written for v1 still work. Please open an issue if you encounter problems with compatibility.
 Routing softcut through the rack uses norns 3.x audio routing; older norns versions do not have this feature.
 
 Read the [user manual](MANUAL.md) for everyday use, or [the design notes](docs/DESIGN.md)
@@ -13,7 +13,7 @@ for the signal routing and implementation. For the tape workflow, see [docs/TAPE
 Install the script using maiden with:
 
 ```text
-;install .....
+;install https://github.com/carlosedp/fx
 ```
 
 ## Signal flow
@@ -349,9 +349,9 @@ long that piece is. The tape runs on underneath, so it comes back in time.
   A stopped tape waits for a loud enough signal. A playing tape keeps moving
   and starts recording when the signal appears. The marks beside the VU show
   the threshold.
-- Tapes are 1, 3 or 5:49 minutes long (`new tape length` in the params menu)
-  and are held in memory: about 45, 130 and 270 MB. One that does not fit is
-  refused.
+- Tapes are 30 seconds, 1 to 5 minutes or 5:49 long (`new tape length` in the
+  tape menu) and are held in memory, about 45 MB per minute. One that does not
+  fit is refused.
 - Takes are saved when they end, to `dust/audio/fx/tapes/<name>/` as WAV files.
 - `save mix as file` in the menu plays the tape and saves what you hear, effects
   included, as a stereo WAV in `dust/audio/fx/mixes`. With the loop on it saves

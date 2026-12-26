@@ -15,7 +15,8 @@ chains) that works with any script. This is v2, a rewrite; it is on `main`.
 Branches: `fx-script` is PR 3 to vehka's `v2`; `tape` holds only the tape, on
 top of `fx-script`, and becomes the next PR. Tape work is committed on `tape`
 and merged into `main`, never the other way: `main` has commits that are not
-for vehka.
+for vehka. The README's install line is this fork's on `main` and vehka's on
+`tape`.
 It targets norns 3.x and replaces v1 in `dust/code/fx`. On older versions
 (no `audio.port_connect`) only softcut routing is skipped; keep it that way.
 

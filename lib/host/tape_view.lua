@@ -73,7 +73,7 @@ local function menu_rows()
   local rows = {
     { "load tape...", Tape.choose },
     { "new tape...", Tape.ask_new },
-    { "new tape length", id = "fxh_tape_length" },
+    { "new tape length", id = "fxh_tape_new_length" },
   }
   if Tape.name then
     local coloured = params:get("fxh_tape_machine") > 1
