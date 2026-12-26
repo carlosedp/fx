@@ -530,6 +530,9 @@ norns, so the mod could offer it later.
   `...Vari` ones can change it. The record synths' fades add up to one, and a take
   that is to end at a line hands that over too. The direction stays: Lua
   draws a take in one direction, so a turn is held back until the take has ended.
+  The filters of a slow tape move what is written by one place, so they are in or
+  out for the whole life of a record synth: a take whose speed changes goes on in
+  one that has them, at any speed.
 - **A control that is compared with a position must change in one step**
   (`steady`). In audio-rate maths a control is spread over a block when it
   changes, so a new grid size sweeps over the tape and crosses the position on

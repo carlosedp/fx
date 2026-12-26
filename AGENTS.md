@@ -127,10 +127,11 @@ Smaller open items:
   `docs/TAPE_CONTROLS.md` sets the two side by side; keep it in step with the keys.
   Slide, split, join, lift all, merge drop, moving the loop, chop, break, saving the
   mix as a file and speed
-  changes during a take were added on 2026-12-25 (branch `op1-workflow`). They pass
-  the tests here, but have not run on a device: the norns was offline.
-  Check there: CPU with the longer play synth, xruns at a speed change in a take,
-  and a merge of a long clip. MIDI for every action comes last, on the user's word.
+  changes during a take were added on 2026-12-25 (branch `op1-workflow`) and run on
+  a Pi 3B on 2026-12-26, driven over the REPL with the output muted: no xruns; CPU
+  16% stopped, 1.3 points more than before on playback (chop); 40 s of all tracks
+  merged in 1.4 s; a mix of 14 s complete and without clicks. Not yet judged by ear or
+  hand, and no mix of several minutes made. MIDI for every action comes next.
 - The user finds clipped wording hard to read: user docs are in full, plain
   sentences, with terms explained before they are used.
 - norns maps no trigger params to MIDI (`tTRIGGER`), so undo, lift, copy, drop,
@@ -280,6 +281,9 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
   there takes the tape to be at 0.
 - **A changed control is a ramp in audio-rate maths**, one block long. Use
   `FxTape.steady` before `floor` or a comparison.
+- **A Sweep counts from the start of the synth**, not from its first trigger.
+- **The test tape is 2 s long**: what takes longer does not show there. A mix that
+  stopped after 10 s passed every test. Try long things on the device.
 - **Constants fold to booleans in SynthDefs**: `1 >= 0` is `true`, not a UGen,
   and cannot be multiplied.
 - **An engine can put nodes after the rack.** Sines adds its output stage

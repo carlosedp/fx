@@ -35,7 +35,8 @@ FxTape {
 	var <clip, <clipFrames = 0, editing = false;   // clip: a buffer per track
 	var <>onEvent;                    // function of (event, value ...)
 	var <>fade = 0.02, <>punch = 0.01;
-	var posBus, directBus, head, directSynth, playSynth, recSynth, recTracks;
+	var <>mixTail = 10;               // how long a mix waits for the effects at most, in seconds
+	var posBus, directBus, head, directSynth, playSynth, recSynth, recTracks, recSoft = false;
 	var <speed = 1;                   // -2 to 2, never slower than a quarter
 	var vari = false;                 // is the play synth one that can change speed?
 	var clickSynth, <click = 0, beat = 24000, bar = 4, clickAmp = 0.25;   // beat: in frames
@@ -112,7 +113,7 @@ FxTape {
 
 		[1, 2].do { |n|
 			SynthDef(this.defName("fxTapeRec" ++ n, colour, vari), { |in, pos, frames, add = 0, gate = 1, fade = 0.01,
-				wait = 0, thresh = 0.01, count = 0, unit = 0, online = 0, until = 0|
+				wait = 0, thresh = 0.01, count = 0, unit = 0, online = 0, until = 0, soft = 0|
 				var ph = In.ar(pos);
 				// Lines of the grid lie `unit` samples apart. With `online` the take
 				// begins at the next one, and once `until` is set it ends at the next
@@ -139,7 +140,7 @@ FxTape {
 				if(n == 1) { sig = [sig.sum * 0.5] };
 				sig = switch(colour, \tape, { this.magnetise(sig) }, \disc, { this.encode(sig) }, { sig });
 				if(vari) {
-					this.write(\bufs.ir(0 ! n).asArray, sig, ph, In.ar(pos + 2), step, env, Lag.kr(add, 0.02));
+					this.write(\bufs.ir(0 ! n).asArray, sig, ph, In.ar(pos + 2), step, env, Lag.kr(add, 0.02), soft);
 					// what is written comes a little late: see write
 					EnvGen.kr(Env.asr(0, 1, fade + 0.01), open, doneAction: 2);
 				} {
@@ -194,15 +195,16 @@ FxTape {
 		// What is heard, to disk (mixdown). It says at which samples the tape came
 		// round its loop, or that it has reached the end; then it goes on until
 		// the effects have died away.
-		SynthDef(\fxTapeMix, { |in, pos, buf, lo = 0, hi = 1, loop = 0, back = 0, over = 0, gate = 1|
+		SynthDef(\fxTapeMix, { |in, pos, buf, lo = 0, hi = 1, loop = 0, back = 0, over = 0, gate = 1, most = 10|
 			var sig = In.ar(in, 2), ph = In.ar(pos), t = Sweep.ar(0, SampleRate.ir);
 			var placed = t > 8;
 			var round = (HPZ1.ar(ph) * (1 - (back * 2)) < -256) * placed * loop;
 			var rounds = PulseCount.ar(round);
 			var ended = SetResetFF.ar(Select.ar(K2A.ar(back), [ph >= hi, ph <= lo]) * placed * (1 - loop)) + K2A.ar(over) > 0;
-			var since = Sweep.ar(ended), quiet = DetectSilence.ar(sig.abs.sum + (1 - ended), 0.001, 0.5);
-			var done = (since > 10) + (ended * quiet) + (rounds > 1.5) + K2A.ar(1 - gate) > 0;
-			DiskOut.ar(buf, sig * (1 - ((since - 8) / 2).clip(0, 1)));
+			// a Sweep runs from the start: nothing counts before the end
+			var since = Sweep.ar(ended) * ended, quiet = DetectSilence.ar(sig.abs.sum + (1 - ended), 0.001, 0.5);
+			var done = (since > most) + (ended * quiet) + (rounds > 1.5) + K2A.ar(1 - gate) > 0;
+			DiskOut.ar(buf, sig * (1 - ((since / most - 0.8) * 5).clip(0, 1)));
 			SendReply.kr(HPZ1.kr(A2K.kr(ended)) > 0, '/fxTapeMix', [0, 0, 0]);
 			// a moment later, so that the last block has the second place in it
 			SendReply.kr(HPZ1.kr(DelayN.kr(A2K.kr(done), 0.05, 0.05)) > 0, '/fxTapeMix',
@@ -287,22 +289,25 @@ FxTape {
 
 	// Record at any speed up to 2: every place the tape has passed since the
 	// last sample, none, one or two, gets the signal as it was at that moment.
-	*write { |bufs, sig, ph, f, step, env, add|
+	*write { |bufs, sig, ph, f, step, env, add, soft|
 		var size = step.abs.max(0.001), back = step < 0;
 		var passed = (step - (f - Delay1.ar(f))).round.abs;
 		var since = (back * (1 - f)) + ((1 - back) * f);
 		// All of it a block late: on a slow tape the play head would otherwise
 		// still be reading around the place that has just been replaced.
 		var late = { |x| DelayN.ar(x, 0.02, ControlDur.ir + (0.5 * SampleDur.ir)) };
-		var ready = Sweep.ar(0, SampleRate.ir) > (ControlDur.ir * SampleRate.ir * 2);
+		// as soon as there is something in those delays and the position is set:
+		// the fade has only just begun then, and the take starts without a step
+		var ready = Sweep.ar(0, SampleRate.ir) > (ControlDur.ir * SampleRate.ir + 6);
 		var e, i1, i2, one, two, place;
 		// A slow tape holds less treble. These filters are late by one place on
 		// the tape at any speed (0.225 / cut seconds each), so what they let
-		// through belongs one place back.
+		// through belongs one place back. With `soft` they are in: that must not
+		// change during a take, as a place would be missed; see startRec.
 		var slow = A2K.kr(size), cut = (slow * 0.45 * SampleRate.ir).min(20000);
 		var ahead = back * 2 - 1;
-		var first = ph + back + ((slow < 0.99) * ahead), second = first + ahead;
-		sig = sig.collect { |x| Select.ar(slow < 0.99, [x, LPF.ar(LPF.ar(x, cut), cut)]) };
+		var first = ph + back + (soft * ahead), second = first + ahead;
+		sig = sig.collect { |x| Select.ar(K2A.ar(soft), [x, LPF.ar(LPF.ar(x, cut), cut)]) };
 		e = late.(env) * ready;
 		passed = late.(passed) * ready;
 		one = max(passed > 0.5, Impulse.ar(0));
@@ -569,29 +574,33 @@ FxTape {
 		if((recording and: { value.sign != speed.sign }) or: { waiting } or: { value == speed } or: { value == 0 }) { ^this };
 		speed = value;
 		if(playing) {
-			case { vari } { playSynth.set(\speed, speed) }
-				{ recording } { this.handOver(was) }
+			case { recording and: { (vari and: { recSoft }).not } } { this.handOver(was) }
+				{ vari } { playSynth.set(\speed, speed) }
 				{ this.play(from: was) };
 		};
 	}
 
-	// The synths for normal speed cannot change it, so in the middle of a take
-	// both make way for the others. The record synths' fades add up to one.
+	// A take goes on at another speed. The synths for normal speed cannot change
+	// it, so both make way for others; and a record synth without the filters for
+	// a slow tape makes way for one with them. The fades add up to one.
 	handOver { |was|
 		var old = recSynth;
 		server.makeBundle(nil, {
-			this.play(from: was, keep: true);
+			if(vari.not) { this.play(from: was, keep: true) } { playSynth.set(\speed, speed) };
 			old !? { old.set(\gate, 0) };
-			this.startRec([\wait, 0, \unit, takeLine * server.sampleRate, \until, takeUntil]);
+			this.startRec([\wait, 0, \unit, takeLine * server.sampleRate, \until, takeUntil], true);
 			this.reroute;
 		});
 	}
 
-	startRec { |args|
+	// soft: with the filters for a slow tape, whatever the speed
+	startRec { |args, soft = false|
 		var synth = Synth.new(this.class.defName("fxTapeRec" ++ recTracks.size, colour, vari), [
 			\in, FxRack.mainBus, \pos, this.slotBus, \frames, frames,
-			\bufs, recTracks.collect { |t| bufs[t - 1].bufnum }, \add, this.adding, \fade, punch
+			\bufs, recTracks.collect { |t| bufs[t - 1].bufnum }, \add, this.adding, \fade, punch,
+			\soft, (soft or: { speed.abs < 0.99 }).binaryValue
 		] ++ args ++ tone.asPairs, directSynth, \addBefore);
+		recSoft = soft or: { speed.abs < 0.99 };
 		recSynth = synth;
 		synth.onFree { if(recSynth === synth) { recSynth = nil } };
 	}
@@ -962,7 +971,7 @@ FxTape {
 					mixOver = false;
 					mixSynth = Synth.new(\fxTapeMix, [
 						\in, FxRack.mainBus, \pos, this.slotBus, \buf, buf, \lo, from * sr, \hi, (to * sr).min(frames),
-						\loop, mixLoop.binaryValue, \back, (speed < 0).binaryValue
+						\loop, mixLoop.binaryValue, \back, (speed < 0).binaryValue, \most, mixTail
 					], directSynth, \addAfter);
 				});
 				mixBuf = buf;
