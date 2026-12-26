@@ -131,7 +131,8 @@ Smaller open items:
   a Pi 3B on 2026-12-26, driven over the REPL with the output muted: no xruns; CPU
   16% stopped, 1.3 points more than before on playback (chop); 40 s of all tracks
   merged in 1.4 s; a mix of 14 s complete and without clicks. Not yet judged by ear or
-  hand, and no mix of several minutes made. MIDI for every action comes next.
+  hand, and no mix of several minutes made. The same goes for the scrub on E2 (its
+  smoothing is the 0.15 s and 0.05 s in `fxTapeScrub`). MIDI for every action comes next.
 - The user finds clipped wording hard to read: user docs are in full, plain
   sentences, with terms explained before they are used.
 - norns maps no trigger params to MIDI (`tTRIGGER`), so undo, lift, copy, drop,

@@ -118,6 +118,27 @@ fork { try {
 	check.("backwards too (%)".format(x), x.occurrencesOf(9) >= 4 and: { x.last <= 4 } and: { x.includes(7).not });
 	tape.speed = 1;
 
+	// moved by hand
+	fill.(1, { |i| sin(2pi * i * 1000 / 48000) * 0.3 });
+	[[0.5, 0.75], [0.75, 0.5], [0.2, 1.9]].do { |p|
+		d = capture.(2, { 0.1.wait; tape.scrub(p[0], p[1]) });
+		x = ups.(d.select { |v| v.abs > 1e-5 });
+		check.("moved from % to % s it is heard, all the way (% ups, peak %) and then silent".format(p[0], p[1], x, peak.(d).round(0.01)),
+			(x - ((p[1] - p[0]).abs * 1000)).abs < 15 and: { peak.(d) > 0.05 } and: { peak.(d, 88000) < 0.0001 });
+	};
+	d = capture.(1.2, { 0.1.wait; 6.do { |i| tape.scrub(i * 0.05 + 0.5, i + 1 * 0.05 + 0.5); 0.1.wait } });
+	x = (2..5).collect { |i| ups.(d.copyRange(i * 4800, i * 4800 + 4799)) };
+	check.("clicks of an encoder make one movement at their speed (% ups, step %)".format(x, maxStep.(d).round(0.001)),
+		x.every { |n| n.inclusivelyBetween(30, 65) } and: { maxStep.(d) < 0.06 });
+	tape.scrub(0.5, 1.5);
+	0.05.wait;
+	tape.play(0);
+	x = tape.playing;
+	tape.scrub(0.5, 1);
+	0.1.wait;
+	check.("playing ends it", x and: { tape.playing } and: { tape.position < 9600 });
+	tape.stop;
+
 	// break
 	d = capture.(0.8, { tape.play(0); 0.2.wait; tape.break = 1; 0.3.wait; tape.break = 0 });
 	tape.stop;

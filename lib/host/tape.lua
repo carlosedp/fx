@@ -567,6 +567,14 @@ function Tape.locate(seconds)
   end)
 end
 
+--- Go to a position by hand: a stopped tape is heard on its way there.
+function Tape.scrub(seconds)
+  local from = Tape.at
+  Tape.locate(seconds)
+  if not Tape.ready or Tape.playing or Tape.recording or Tape.mixing or params:get("fxh_tape_scrub") == 1 then return end
+  if Tape.at ~= from then engine.tape_scrub(from, Tape.at) end
+end
+
 --- Go to the end of the last take on the tape, and stop there.
 function Tape.to_end()
   if not Tape.name or Tape.recording or Tape.mixing then return end
@@ -1072,7 +1080,7 @@ end
 function Tape.add_params()
   local seconds = controlspec.new(0, LENGTHS[#LENGTHS], 'lin', 0, 0, "s", 0.1 / LENGTHS[#LENGTHS])
   local function seconds_text(p) return string.format("%.2f s", p:get()) end
-  params:add_group("fxh_tape", "tape", 37 + #Machines.calibration + TRACKS * 4)
+  params:add_group("fxh_tape", "tape", 38 + #Machines.calibration + TRACKS * 4)
   trigger("fxh_tape_choose", "load tape...", Tape.choose)
   trigger("fxh_tape_new", "new tape...", Tape.ask_new)
   params:add_option("fxh_tape_length", "new tape length", { "1 min", "3 min", "5:49" }, 2)
@@ -1113,6 +1121,7 @@ function Tape.add_params()
   params:add_control("fxh_tape_click_level", "click level", controlspec.new(-40, 0, 'lin', 1, -12, "dB", 1 / 40))
   params:set_action("fxh_tape_click", send_click)
   params:set_action("fxh_tape_click_level", send_click)
+  params:add_option("fxh_tape_scrub", "hear the tape when moving it", { "off", "on" }, 2)
   -- held: on for as long as the button is down
   for _, x in ipairs({ { "chop", send_chop }, { "break", function(v) engine.tape_break(v) end } }) do
     local id = "fxh_tape_" .. x[1]

@@ -1,17 +1,16 @@
 # fx mod v2: user manual
 
-fx adds an **effects rack** behind any norns script. It gives you four **insert**
-slots in series and two **send** chains, each with two slots. The rack can also
-process your audio inputs and softcut, and the included **fx** script turns it
-into a small mixing console for live sound or a file.
+fx adds an **effects rack** behind any norns script: four **insert** slots in
+series, plus two **send** chains with two slots each. It can also put your audio
+inputs and softcut through the same effects. The included **fx** script gives
+you a small mixing console for working with live sound or a file.
 
 Effects are supplied by separate effect mods, such as fx_tanh, fx_dverb, and
-fx_delay. fx v2 works with effects made for the original fx, and new effects
-can live in a single SuperCollider file.
+fx_delay. fx v2 works with effects made for the original fx as well.
 
 This manual covers **v2**, vehka's rewrite of
-[sixolet/fx](https://github.com/sixolet/fx) and sonoCircuit's fork for norns
-3.x.
+[sixolet/fx](https://github.com/sixolet/fx) and sonoCircuit's fork of the
+original fx mod.
 
 Forum thread: <https://llllllll.co/t/fx-mod/62726>
 
@@ -23,8 +22,8 @@ Forum thread: <https://llllllll.co/t/fx-mod/62726>
   - [Contents](#contents)
   - [Install](#install)
   - [Quick start](#quick-start)
-    - [With any script](#with-any-script)
-    - [With no script, for an external instrument or a file](#with-no-script-for-an-external-instrument-or-a-file)
+    - [When a script is loaded](#when-a-script-is-loaded)
+    - [When there is no script](#when-there-is-no-script)
   - [How the rack is wired](#how-the-rack-is-wired)
   - [The rack page (SYSTEM \> MODS \> fx)](#the-rack-page-system--mods--fx)
   - [The fx script: a mixing console](#the-fx-script-a-mixing-console)
@@ -32,6 +31,13 @@ Forum thread: <https://llllllll.co/t/fx-mod/62726>
     - [RACK](#rack)
     - [FILE](#file)
     - [TAPE](#tape)
+      - [Recording](#recording)
+      - [The tape menu](#the-tape-menu)
+      - [Editing](#editing)
+      - [Loops and playing in time](#loops-and-playing-in-time)
+      - [Speed and reverse](#speed-and-reverse)
+      - [Machines](#machines)
+      - [Effects and bouncing](#effects-and-bouncing)
     - [TRACKS](#tracks)
     - [Good to know](#good-to-know)
   - [The params menu](#the-params-menu)
@@ -89,39 +95,40 @@ Then install one or more effect mods. For example, in maiden:
 
 ## Quick start
 
-### With any script
+### When a script is loaded
 
 1. Load a script, for example _awake_.
 2. Open **SYSTEM > MODS > fx**. The cursor is on `ins 1`.
-3. Hold **K1** and turn **E3** to scroll through the effects; let go of K1 to
-   load the one shown.
-4. Turn **E3** to set its dry/wet, **K3** to bypass it.
+3. Hold **K1** and turn **E3** to browse effects. Release K1 to load the effect
+   you stopped on.
+4. Turn **E3** to set how much of the effect you hear, or press **K3** to
+   bypass it.
 
 Everything can also be done from **PARAMETERS > EDIT**, at the end of the
 script's params.
 
-### With no script, for an external instrument or a file
+### When there is no script
 
-Load **fx** script from SELECT. Turn
-the `in` fader up on the MIX page, go to RACK with **E1** and load effects as
-above. See [The fx script](#the-fx-script-a-mixing-console).
+Choose **fx** in SELECT. On the MIX page, turn the `in` fader up. Press **E1**
+until RACK is selected, then load effects as above. See
+[The fx script](#the-fx-script-a-mixing-console).
 
-Now the whole rack is available for processing your gear plugged into norns' inputs.
+The rack is now ready to shape sound coming from instruments plugged into
+norns' audio inputs.
 
 ## How the rack is wired
 
 ![Signal flow of the fx rack](docs/img/routing.svg)
 
-- The **main bus** is SuperCollider's output, where every script's engine
-  plays. Sources join it at the top: the engine, then the audio inputs and
-  softcut if you bring them in.
-- The **inserts** process the main bus in place, one after the other.
-- Each **send** takes a copy of the main bus, either before the inserts
-  (**pre**) or after them (**post**), runs it through its own effects and adds
-  the result back, again before or after the inserts. A send can also feed the
-  other send (a delay into a reverb).
-- After the rack, the sound goes to the **norns mixer** as usual: LEVELS >
-  engine, the built-in reverb and compressor, tape and the output.
+- The **main bus** is where a script's sound enters fx. It may contain the
+  engine, the audio inputs, softcut or a combination of those sources.
+- The **inserts** sit in series, so sound passes through them one after another.
+- Each **send** takes a copy of the main bus, either before or after the inserts.
+  That copy goes through the send's effects and comes back at a selected point.
+  Sends can also feed one another, which makes patches such as a delay into a
+  reverb possible.
+- After the rack, sound continues to the norns mixer as usual: LEVELS > engine,
+  the built-in reverb and compressor, tape and the output.
 
 In SuperCollider the rack is one group after norns' own output group. Some
 engines (Sines, for one) add an output stage at the end of the node tree when
@@ -247,8 +254,8 @@ first, as on the RACK page: the hint at the bottom changes to `K2 loop off`
 
 ![TAPE: the deck while recording to tracks 3 and 4](docs/img/fx-tape.png)
 
-A four-track recorder. It records what comes out of the rack, and you can play
-its tracks back through the rack again.
+A four-track recorder. It captures the sound coming from the rack, and you can
+send the recorded tracks through the rack again when you play them back.
 
 | control          | does                                                                        |
 | ---------------- | --------------------------------------------------------------------------- |
@@ -263,10 +270,10 @@ its tracks back through the rack again.
 | K1 + K3          | undo the last take; press again to redo it                                  |
 
 E3 also goes one step further at each end of the tracks. To the left of track 1
-is the **tape menu**, and to the right of 3+4 is **edit**. Both are explained below.
+is the **tape menu**, and to the right of 3+4 is **Edit**. Both are explained below.
 
-If you know the OP-1, [docs/TAPE_CONTROLS.md](docs/TAPE_CONTROLS.md) shows its
-controls next to these.
+If you know the OP-1 tape workflow, check [docs/TAPE_CONTROLS.md](docs/TAPE_CONTROLS.md), which explains
+how the fx controls correspond to the OP-1 actions.
 
 **What the screen shows.** The icons beside the reels show what K2 (left) and K3
 (right) do right now. The bars between the reels show how loud your next take would
@@ -274,16 +281,22 @@ be, even when the tape is stopped. At the bottom there is a lane for each track.
 blocks on it are your takes, and the lit squares on the left show which tracks you
 will record to.
 
+**Finding a place by ear.** When the tape is stopped, turn E2 to scrub the sound,
+as if you were moving a tape machine's reels by hand. Turn slowly for a low,
+slow sound; turn quickly to move faster. Turning left plays backwards. With a
+grid, E2 jumps from line to line instead. To move silently, set `hear E2` to
+`off` in the tape menu.
+
 #### Recording
 
 **Your first take.**
 
-1. Turn E3 left until the tape's name lights up, and press K3 to open the tape menu.
+1. Turn E3 left until the tape name is selected, then press K3 to open the tape menu.
    Choose `new tape...`.
 2. Turn E3 to choose a track or a pair.
-3. Press K3. The tape starts and records.
-4. Press K3 to stop recording, or K2 to stop the tape. K2 also goes back to where the
-   take began, so you can press K2 again to hear it.
+3. Press K3 to start recording.
+4. Press K3 to stop recording, or K2 to stop the tape. K2 also returns to where
+   the take began, so press it again to hear the take.
 
 A single track records in mono and a pair records in stereo. You can't move along the
 tape while it records.
@@ -302,6 +315,10 @@ something. If the tape is already playing, it keeps playing and starts recording
 the first sound. Press K3 again to cancel. If noise starts it too early, raise
 `signal level`. The marks beside the bars show where that level is.
 
+The tape listens to what comes out of the rack. A track that plays through the rack
+can therefore start the recording before you play anything. Tracks set to `direct` or
+`off` on the TRACKS page can't.
+
 #### The tape menu
 
 Turn E3 left past track 1, until the tape's name lights up, and press K3. In the menu,
@@ -314,11 +331,15 @@ and records. Tapes are 1, 3 or 5:49 minutes long. Each take is saved when it end
 
 #### Editing
 
-Turn E3 right past `3+4`. You are now in edit, and the keys work on the takes that are
-already on the tape. They work on the track or pair you had chosen before. Turn E3
-back to the left when you want to play and record again.
+Turn E3 right past `3+4`. You are now in Edit, and the keys work on the takes that are
+already on the tape. The top line shows which track or pair you are editing.
 
-| control | does in edit                                                 |
+To edit another track, wait a moment and keep turning E3 to the right. It steps through
+all the tracks and pairs and then starts again at track 1. So you can lift from one track
+and drop on another without leaving Edit. Turn E3 to the left when you want to play and
+record again.
+
+| control | does in Edit                                                 |
 | ------- | ------------------------------------------------------------ |
 | E2      | move along the tape                                          |
 | K2      | lift: take the sound off the tape and keep it in memory      |
@@ -359,7 +380,7 @@ leaves muted tracks out.
 Hold K1 and turn E2 and E3 to set where the loop starts and ends, then press K1 + K2
 to turn it on.
 
-In edit, K1 + E3 moves the loop along by its own length. If the tape is playing, it
+In Edit, K1 + E3 moves the loop along by its own length. If the tape is playing, it
 jumps to the same place in the new part, so it stays in time. Set the loop to one
 part of a song, for example, and use this to play the parts in any order.
 

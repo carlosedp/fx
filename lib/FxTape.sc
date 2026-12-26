@@ -36,7 +36,7 @@ FxTape {
 	var <>onEvent;                    // function of (event, value ...)
 	var <>fade = 0.02, <>punch = 0.01;
 	var <>mixTail = 10;               // how long a mix waits for the effects at most, in seconds
-	var posBus, directBus, head, directSynth, playSynth, recSynth, recTracks, recSoft = false;
+	var posBus, directBus, head, directSynth, playSynth, recSynth, recTracks, recSoft = false, scrubSynth;
 	var <speed = 1;                   // -2 to 2, never slower than a quarter
 	var vari = false;                 // is the play synth one that can change speed?
 	var clickSynth, <click = 0, beat = 24000, bar = 4, clickAmp = 0.25;   // beat: in frames
@@ -92,7 +92,6 @@ FxTape {
 				\disc, { this.decode(\bufs.ir(0 ! 4), heard[0], if(vari) { f }) },
 				{ this.read(\bufs.ir(0 ! 4), heard[0], if(vari) { f }) }
 			) * heard[1] * (1 - Lag.kr(\cut.kr(0), 0.01));
-			var pan = Lag.kr(\pan.kr(0 ! 4), 0.03);
 			var ended = max(A2K.kr(ph) >= end, if(vari) {
 				// not before `go` has put it at its start
 				(A2K.kr(ph) <= 0) * (A2K.kr(step) < 0) * A2K.kr(go)
@@ -100,16 +99,35 @@ FxTape {
 			sig = sig * edge * env * Slew.ar(run, 300, 300) * Lag.kr(\level.kr(1 ! 4), 0.03);
 			ReplaceOut.ar(pos, ph);
 			if(vari) { ReplaceOut.ar(pos + 2, [f, step]) };
-			// unity gain at the centre, so a centred track bounced to one
-			// track (the mean of both sides) keeps its level
-			[[out, \toRack], [direct, \toDirect]].do { |x|
-				var s = sig * Lag.kr(NamedControl.kr(x[1], 0 ! 4), 0.02);
-				Out.ar(x[0], [(s * (1 - pan).min(1)).sum, (s * (1 + pan).min(1)).sum]);
-			};
+			this.send(sig, out, direct);
 			// no report before the position has jumped to its start
 			SendReply.kr((Impulse.kr(15) * A2K.kr(go)) + (HPZ1.kr(ended) > 0) + (HPZ1.kr(gate) < 0), '/fxTape',
 				[A2K.kr(ph), ended] ++ A2K.kr(Amplitude.ar(sig, 0.005, 0.3)));
 		}).send(server);
+
+		// The tape moved by hand: it hurries after `target`, the faster the further
+		// it is, and is heard at the speed that gives. It goes when it has rested.
+		if(vari) {
+			SynthDef(this.defName(\fxTapeScrub, colour), { |out, direct, start, target, frames, gate = 1|
+				var time = Sweep.ar(0, SampleRate.ir), go = time > 1.5;
+				var from = LocalIn.kr(1);
+				// two blocks until the way back has a place in it
+				var rate = ((target - from) / (0.15 * SampleRate.ir)).clip(-64, 64) * (A2K.kr(time) > (ControlDur.ir * SampleRate.ir * 2));
+				var speed = Lag.kr(rate, 0.05);
+				var move = this.counted(K2A.ar(speed), go, -1e6, 1e9, start), ph = move[0], f = move[1];
+				var sig = switch(colour,
+					\tape, { this.reproduce(\bufs.ir(0 ! 4), ph, f) },
+					\disc, { this.decode(\bufs.ir(0 ! 4), ph, f) },
+					{ this.read(\bufs.ir(0 ! 4), ph, f) }
+				);
+				// silent when it stands, and softer when it rushes
+				var loud = Lag.kr((speed.abs * 6).min(1) * speed.abs.max(1).reciprocal.sqrt, 0.01);
+				var moves = Line.kr(1, 0, 0.3) + LagUD.kr(speed.abs > 0.005, 0, 0.3) > 0.01;
+				LocalOut.kr(A2K.kr(ph));
+				sig = sig * loud * Lag.kr(\level.kr(1 ! 4), 0.03) * (ph >= 0) * (ph < frames);
+				this.send(sig * EnvGen.kr(Env.asr(0.005, 1, 0.02), gate * moves, doneAction: 2), out, direct);
+			}).send(server);
+		};
 
 		[1, 2].do { |n|
 			SynthDef(this.defName("fxTapeRec" ++ n, colour, vari), { |in, pos, frames, add = 0, gate = 1, fade = 0.01,
@@ -232,14 +250,28 @@ FxTape {
 	// wraps, a sample later.
 	*transport { |go, run, loop, lo, hi, start|
 		var rate = K2A.ar(VarLag.kr(\speed.kr(1), 0.15, start: \speedFrom.ir(1))) * run;
-		var f = Phasor.ar(DC.ar(0), rate, 0, 1);
-		var last = Delay1.ar(f);
-		var wraps = (Delay1.ar(rate) - (f - last)).round;
 		// taking over from a synth that plays, at the place where that one is
 		var from = \from.ir(-1);
 		var at = Select.kr(from >= 0, [start, A2K.kr(In.ar(from.max(0))) + 2]);
-		var whole = Phasor.ar(go, wraps, Select.kr(loop, [-1e6, lo]), Select.kr(loop, [1e9, hi]), at);
-		^[whole, last, Delay1.ar(Delay1.ar(rate))];
+		^this.counted(rate, go, Select.kr(loop, [-1e6, lo]), Select.kr(loop, [1e9, hi]), at);
+	}
+
+	*counted { |rate, go, lo, hi, at|
+		var f = Phasor.ar(DC.ar(0), rate, 0, 1);
+		var last = Delay1.ar(f);
+		var wraps = (Delay1.ar(rate) - (f - last)).round;
+		^[Phasor.ar(go, wraps, lo, hi, at), last, Delay1.ar(Delay1.ar(rate))];
+	}
+
+	// Four tracks to the rack and past it, where \toRack and \toDirect say. Unity
+	// gain at the centre, so a centred track bounced to one track (the mean of
+	// both sides) keeps its level.
+	*send { |sig, out, direct|
+		var pan = Lag.kr(\pan.kr(0 ! 4), 0.03);
+		[[out, \toRack], [direct, \toDirect]].do { |x|
+			var s = sig * Lag.kr(NamedControl.kr(x[1], 0 ! 4), 0.02);
+			Out.ar(x[0], [(s * (1 - pan).min(1)).sum, (s * (1 + pan).min(1)).sum]);
+		};
 	}
 
 	// A control at audio rate that changes in one step, a block late. Otherwise a
@@ -509,6 +541,7 @@ FxTape {
 		var start, old = playSynth, oldBus = this.slotBus;
 		if(bufs.isNil) { ^this };
 		this.cancelMix;
+		this.endScrub;
 		start = (seconds !? { (seconds * server.sampleRate).round } ? position).clip(0, frames - 1);
 		if(loop > 0 and: { (start < loopStart) or: { start >= loopEnd } }) {
 			start = if(speed < 0) { loopEnd - 1 } { loopStart };
@@ -533,6 +566,25 @@ FxTape {
 			if(click > 0 or: { count > 0 }) { this.startClick(count) };
 		});
 		if(thresh.isNil) { playing = true; this.event(\playing, 1) };
+	}
+
+	// Move a stopped tape by hand, in seconds, and hear it.
+	scrub { |from, to|
+		var sr = server.sampleRate, synth;
+		if(bufs.isNil or: { playing } or: { recording } or: { waiting } or: { mixing }) { ^this };
+		to = (to * sr).round.clip(0, frames - 1);
+		if(scrubSynth.notNil) { ^scrubSynth.set(\target, to) };
+		synth = Synth.new(this.class.defName(\fxTapeScrub, colour), [
+			\out, FxRack.mainBus, \direct, directBus, \bufs, bufs.collect(_.bufnum), \frames, frames,
+			\start, (from * sr).round.clip(0, frames - 1), \target, to, \level, levels, \pan, pans
+		] ++ this.routes ++ tone.asPairs, head, \addToTail);
+		scrubSynth = synth;
+		synth.onFree { if(scrubSynth === synth) { scrubSynth = nil } };
+	}
+
+	endScrub {
+		scrubSynth !? { scrubSynth.set(\gate, 0) };
+		scrubSynth = nil;
 	}
 
 	startClick { |count = 0|
@@ -619,6 +671,7 @@ FxTape {
 	}
 
 	stop {
+		this.endScrub;
 		if(mixOver.not) { this.cancelMix };
 		this.punchOut;
 		this.stopClick;
