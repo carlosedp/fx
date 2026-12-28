@@ -12,8 +12,10 @@ fx v2 is two things:
   mixing console and tape recorder. Use it to process external inputs, softcut
   and sound files.
 
-This is v2, built for norns 3.x. It is an overhaul of the original fx v1 by
-sixolet. Do not install it alongside v1. Keep only one copy, in `dust/code/fx`.
+This is v2, built for norns 3.x. It is [vehka's](https://github.com/vehka/fx)
+overhaul of the original [fx v1](https://github.com/sixolet/fx) by sixolet,
+developed further here. Do not install it alongside v1. Keep only one copy, in
+`dust/code/fx`.
 Plugins and engines written for v1 still work. If you have a compatibility
 problem, please open an issue.
 
