@@ -129,14 +129,13 @@ Smaller open items:
   changes during a take were added on 2026-12-25 and run on
   a Pi 3B on 2026-12-26, driven over the REPL with the output muted: no xruns; CPU
   16% stopped, 1.3 points more than before on playback (chop); 40 s of all tracks
-  merged in 1.4 s; a mix of 14 s complete and without clicks. Not yet judged by ear or
-  hand, and no mix of several minutes made. The same goes for the scrub on E2 (its
+  merged in 1.4 s; a mix of 14 s complete and without clicks. On 2026-12-28 every
+  tape button was pressed there with CC messages through norns' own handler, and a
+  mix of 3 minutes from a 5:49 tape was whole: no clicks, no xruns. Not yet judged by
+  ear or hand, nor tried with a real controller. The same goes for the scrub on E2 (its
   smoothing is the 0.15 s and 0.05 s in `fxTapeScrub`).
 - The user finds clipped wording hard to read: user docs are in full, plain
   sentences, with terms explained before they are used.
-- A `clock.resume` "thread expected" error was seen once on a script load,
-  and again on 2026-12-19 (once in a session, three times as norns-main was
-  stopped for a restart). Cause not looked into. Leave core unpatched.
 - Crone's REVERB "input softcut" does nothing while softcut is in the rack
   (documented, not hidden; see the design).
 - Scenes saved before step 4 do not mention the input and send-to-send
@@ -283,6 +282,9 @@ ssh we@<ip> 'journalctl -u norns-main -n 80 --no-pager'        # also norns-scla
   behaviour "trigger", whose action gets a 1: wrap functions that take an
   argument. An option mapped to a button falls back when the button is let go.
   New actions of the tape go in `BUTTONS` in `lib/host/tape.lua`.
+- **`clock.resume` "thread expected" in the log is norns' own and harmless**: a
+  script's clocks are cancelled while wake-ups for them are already queued. Seen
+  when a script is cleared or norns restarts.
 - **A Sweep counts from the start of the synth**, not from its first trigger.
 - **The test tape is 2 s long**: what takes longer does not show there. A mix that
   stopped after 10 s passed every test. Try long things on the device.
