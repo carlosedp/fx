@@ -1,16 +1,30 @@
 # fx
 
-An fx rack and mixing console with recording for norns. Use send and insert effects with your norns scripts, audio files, audio inputs and softcut with many available fx mod scripts and record them into a 4-track tape.
+fx is an effects rack and mixing console with recording for norns. It gives you
+insert and send effects for your norns scripts, sound files, audio inputs and
+softcut. The effects come from the many fx mods that are available. You can
+record the result to a four-track tape.
 
-fx v2 is not only a mod that adds fx capabilities to be used by other scripts but also it's a script by itself (launchable from SELECT > fx) which works as a standalone fx rack, mixing console and tape recorder which can be used to process audio from external inputs, softcut and audio files.
+fx v2 is two things:
 
-This is v2, built for norns 3.x. It's an overhaul of the original sixolet fx v1. Do not install it alongside v1 in `dust/code/fx` as only one copy should be installed. v1 plugins and engines written for v1 still work. Please open an issue if you encounter problems with compatibility.
-Routing softcut through the rack uses norns 3.x audio routing; older norns versions do not have this feature.
+- **A mod** that adds the effects rack to other scripts.
+- **A script** that you start from SELECT > fx. It is a standalone effects rack,
+  mixing console and tape recorder. Use it to process external inputs, softcut
+  and sound files.
 
-Read the [user manual](MANUAL.md) for everyday use, or [the design notes](docs/DESIGN.md)
-for the signal routing and implementation. For the tape workflow, see [docs/TAPE_CONTROLS.md](docs/TAPE_CONTROLS.md).
+This is v2, built for norns 3.x. It is an overhaul of the original fx v1 by
+sixolet. Do not install it alongside v1. Keep only one copy, in `dust/code/fx`.
+Plugins and engines written for v1 still work. If you have a compatibility
+problem, please open an issue.
 
-Install the script using maiden with:
+To route softcut through the rack, fx uses the audio routing of norns 3.x. Older
+norns versions do not have this feature.
+
+- [User manual](MANUAL.md): everyday use.
+- [Tape controls](docs/TAPE_CONTROLS.md): the tape workflow.
+- [Design notes](docs/DESIGN.md): the signal routing and the implementation.
+
+Install the script from maiden:
 
 ```text
 ;install https://github.com/vehka/fx
@@ -18,8 +32,9 @@ Install the script using maiden with:
 
 ## Signal flow
 
-Everything the rack can route. `[brackets]` are params; the main bus is
-SuperCollider's output, which is where any script's engine plays.
+The diagram shows everything the rack can route. Names in `[brackets]` are
+params. The main bus is SuperCollider's output, where the engine of any script
+plays.
 
 ```text
  SOURCES                         MAIN BUS
@@ -71,29 +86,34 @@ SuperCollider's output, which is where any script's engine plays.
  tempo                the norns clock, for synced effects
 ```
 
-Main characteristics:
+These are the main characteristics:
 
-- **Inserts process the whole main bus.** That includes the engine, and the
-  audio input or softcut once you bring them in. Without the rack, those
-  sources reach the mixer after SuperCollider and cannot go through effects.
-- **A send can tap and return on different sides of the inserts.** Pre to post
-  is the usual parallel effect. Pre to pre sends the send through the inserts
-  too.
-- **Post tap with pre return makes a feedback loop.** The signal leaves the
-  inserts, passes through the send and comes back into the inserts. Both send
-  cross-feeds make another loop; just `a to send b` is a simple delay feeding
-  a reverb.
-- **The sidechain is only heard by effects that use it.** With `audio in` as
-  the source and the input level at zero, a kick on the input can duck the
-  engine without being audible itself.
-- **An effect can be loaded more than once.**
+- **Inserts** process everything on the main bus. This is the engine, plus the
+  audio input and softcut when you bring them into the rack. Without the rack,
+  norns mixes the audio input and softcut in after SuperCollider, so effects
+  cannot process them.
+- **Each send has a tap and a return.** You can put each of them before or
+  after the inserts, separately. A pre tap with a post return is the usual
+  parallel effect. A pre tap with a pre return also sends the effect through
+  the inserts.
+- **A post tap with a pre return is a feedback loop.** The signal leaves the
+  inserts, goes through the send, and enters the inserts again. `a to send b`
+  and `b to send a` together also make a loop. `a to send b` alone does not. It
+  can feed a delay into a reverb, for example.
+- **Only effects that use the sidechain respond to it.** For example, set the
+  source to `audio in` and the input level to 0. A kick on the input can then
+  duck the engine, but the kick itself is not in the rack.
+- You can load an effect more than once. See **copies** in
+  [The rack page](#the-rack-page).
 
-In SuperCollider the rack is one group placed directly after norns' output
-group. Some engines (Sines, for one) add an output stage at the end of the
-node tree when they load, after the rack, so once a script's engine is up the
-rack is moved to the end again. A node an engine adds there later, while the
-script runs, is not processed. The tree, for an engine that stays in its
-group:
+In SuperCollider, the rack is one group directly after norns' output group.
+Some engines, such as Sines, add an output stage at the end of the node tree
+when they load. That stage is then after the rack. For this reason, the mod
+moves the rack to the end again after the script's engine loads. If an engine
+adds a node at the end later, while the script runs, the rack does not process
+that node.
+
+This is the tree for an engine that stays in its group:
 
 ```text
 1 group
@@ -122,67 +142,80 @@ group:
 ```
 
 A loop works because a send reads its input one block late when the writer
-runs after it. An empty send is muted, and removed effects ring out before
-their node is freed.
+runs after it. The rack mutes an empty send. When you remove an effect, its
+tail rings out before the rack frees its node.
 
 ## Using it
 
-After installing fx and any additional fx mods, turn them on under SYSTEM > MODS, then restart
-norns. Most scripts that support fx mods will show these fx rows at the end of their params menu:
+Install fx and the effect mods you want. Turn them on under SYSTEM > MODS, then
+restart norns. Every script then has these groups at the end of its params menu:
 
-- **fx rack**: what is loaded in each insert and send slot. Inserts run in slot
-  order. Turn E3 to browse effects and press K3 to load the one shown; a `?`
-  marks a choice that has not been applied yet.
-- **fx input**: how much audio from the inputs enters the rack, in stereo or
-  summed to mono. The input then passes through the inserts and send taps just
-  like the engine. Turn the norns monitor level down to hear only the processed
-  signal. **softcut** (norns 3.x) can be set to "through rack": its output
-  then goes into the rack instead of straight to the norns mixer. Softcut
-  still records the engine at the level the script or LEVELS > "input engine"
-  sets, but it records the engine as it is before the rack, so softcut never
-  records itself and effects are heard once, on playback.
+- **fx rack**: the effect in each insert and send slot. Inserts run in slot
+  order. Turn E3 to scroll through the effects, then press K3 to load the one
+  shown. A `?` marks a choice that is not loaded yet.
+- **fx input**: the level of the audio inputs into the rack, in stereo or
+  summed to mono. The input then passes through the inserts and send taps, as
+  the engine does. To hear only the processed signal, turn the norns monitor
+  level down.
 
-  Through the rack, softcut reaches the norns mixer inside the engine signal,
-  which changes what some of the mixer's own controls do:
-  - LEVELS > "softcut" still sets softcut's level: the mod applies it where
-    softcut enters the rack. The "engine" level now scales softcut too, and
-    the LEVELS softcut meter stays at zero; softcut shows on the engine meter.
+  This group also has **softcut** (norns 3.x). Set it to "through rack" to send
+  softcut's output into the rack instead of straight to the norns mixer.
+  Softcut still records the engine, at the level set by the script or by
+  LEVELS > "input engine". It records the engine as it is before the rack. As a
+  result, softcut never records itself, and you hear the effects once, on
+  playback.
+
+  Through the rack, softcut reaches the norns mixer inside the engine signal.
+  This changes some of the mixer's own controls:
+
+  - LEVELS > "softcut" still sets softcut's level. The mod applies it where
+    softcut enters the rack.
+  - LEVELS > "engine" now scales softcut too.
+  - The LEVELS softcut meter stays at zero. Softcut shows on the engine meter.
   - REVERB > "input softcut" does nothing. Softcut reaches the norns reverb
     through "input engine", at the engine's send level. For reverb on softcut
     alone, put a reverb on an fx send instead.
-  - Tape's multitrack source "softcut" records nothing; the main tape, which
-    records the output, still has softcut.
+  - Tape's multitrack source "softcut" records nothing. The main tape records
+    the output, so it still has softcut.
+- **fx sends**: the routing of the two sends. Each send has these settings:
 
-- **fx sends**: per send, the level tapped from the engine output, where it is
-  tapped (pre/post insert), the return level, where it returns, and the level
-  from its effects into the other send (delay into reverb).
+  - the level tapped from the engine output
+  - the tap position, pre or post insert
+  - the return level
+  - the return position, pre or post insert
+  - the level from its effects into the other send, for example from a delay
+    into a reverb
 
-  Two settings make a feedback loop: a post-insert tap with a pre-insert
-  return, and both "a to send b" and "b to send a" above zero. Each send input
-  has a limiter, so a loop stays below full scale, but it can sustain or howl:
-  bring the levels up slowly.
-
-- **fx sidechain + mod**: where the sidechain signal comes from and its gain,
-  and the four mod values. They do nothing by themselves: effects that have a
+  Two settings make a feedback loop. One is a post-insert tap with a pre-insert
+  return. The other is "a to send b" and "b to send a" both above zero. Each
+  send input has a limiter, so a loop stays below full scale. The loop can
+  still sustain or howl, so raise the levels slowly.
+- **fx sidechain + mod**: the source and gain of the sidechain signal, and the
+  four mod values. These do nothing by themselves. Effects that have a
   sidechain or follow a mod value read them.
-- **fx scenes**: save and load scenes, which are the whole rack, and presets
-  per effect. "save as default scene" makes a scene the one a script starts
-  with when no rack is running and it has none of its own; "save as default"
-  makes a preset the effect's starting values. Files live in `dust/data/fx/`.
-- one group per effect, with `slot` (none / send a / send b / insert; E3 then
-  K3, as in the rack), dry/wet and the effect's own params.
+- **fx scenes**: save and load scenes and presets. A scene is the whole rack. A
+  preset belongs to one effect. The files are in `dust/data/fx/`.
 
-Effects fade in and out, and tails ring out when an effect is removed or
-bypassed. Every effect has a bypass: in its own group, or for older (v1)
-plugins in **fx rack** as "<effect> bypass".
+  - "save as default scene" sets the scene that a script starts with. It
+    applies when no rack is running and the script has no rack of its own.
+  - "save as default" makes a preset the starting values of the effect.
+- **One group per effect**, with `slot`, dry/wet and the effect's own params.
+  The slot is none, send a, send b or insert. Turn E3 to choose it and press K3
+  to apply it, as in the rack.
+
+Effects fade in and out. When you remove or bypass an effect, its tail rings
+out. Every effect has a bypass in its own group. For older (v1) plugins, the
+bypass is in **fx rack** as "<effect> bypass".
 
 ### The rack page
 
 SYSTEM > MODS > fx shows the whole rack in signal order: the input, the four
-inserts, and each send with its two slots. Inserts show their dry/wet (or
-`byp` when bypassed), the input and the sends their level. On the right are
-meters for the rack input (i), the two sends (a, b) and the rack output (o);
-at the top the average / peak CPU of SuperCollider.
+inserts, and each send with its two slots. An insert shows its dry/wet, or
+`byp` when it is bypassed. The input and the sends show their level.
+
+The meters on the right show the rack input (i), the two sends (a, b) and the
+rack output (o). The top of the page shows the average and peak CPU of
+SuperCollider.
 
 |                    |                                                                                     |
 | ------------------ | ----------------------------------------------------------------------------------- |
@@ -195,52 +228,60 @@ at the top the average / peak CPU of SuperCollider.
 | K1 + K3            | open the row: an effect's params, or the routing of a send or the input             |
 | K2                 | back                                                                                |
 
-Inside an opened row, E2 selects a param and E3 changes it. K3 toggles a
-switch, while K2 takes you back to the rack. Hold K1 while turning E3 for fine
-adjustment: values move in twentieth-size steps and show extra decimals. Use
-this for a precise dry/wet too; counting and option params keep their normal
-step. A quick tap of K1 leaves the menu, as it does elsewhere on norns.
+In an opened row, E2 selects a param and E3 changes it. K3 toggles a switch.
+K2 goes back to the rack.
 
-An opened effect ends with **preset** (E3 picks one of the effect's presets,
-K3 loads it), **save preset...** and **copies**: how many of that effect the
-rack offers, up to four. A second copy appears among the effects as
-"<effect> 2" and can be loaded at once; its own params (and so its place in
-scenes) come with the next script start. Copies share the effect's presets.
-Older (v1) plugins have one copy.
+K1 + E3 changes a value in steps a twentieth of the normal size, and shows more
+decimals while you turn. You can also use this for a fine dry/wet. Params that
+count or choose keep their normal step.
 
-Below the sends are rows for the **sidechain** source and **mod 1**; open
-them for the gain and the other mod values.
+Hold K1 for a moment before you press K3. A quick tap of K1 leaves the menu, as
+everywhere on norns.
 
-Below the rack:
+An opened effect ends with these rows:
 
-- **scene** and **save scene...**: E3 picks a scene and K3 loads it; save
-  asks for a name. A scene holds the whole rack: which effects are where, the
+- **preset**: E3 picks one of the effect's presets and K3 loads it.
+- **save preset...**: saves the effect's settings as a preset.
+- **copies**: how many of that effect the rack offers, up to four. A second
+  copy appears among the effects as "<effect> 2", and you can load it at once.
+  Its own params appear at the next script start. Until then, scenes do not
+  include it. Copies share the effect's presets. Older (v1) plugins have one
+  copy.
+
+Below the sends are rows for the **sidechain** source and **mod 1**. Open them
+for the gain and the other mod values.
+
+Below the rack are these rows:
+
+- **scene** and **save scene...**: E3 picks a scene and K3 loads it. Save asks
+  for a name. A scene holds the whole rack: the position of each effect, the
   sends and input, and every effect's own settings. These are the same scenes
   as in **fx scenes**, and they work with any script.
-- **keep rack**: who the rack belongs to.
-  - On (the default), it is yours: it keeps running across script changes, and
-    a script's PSETs neither save it nor change it. Save it as a scene. After
-    a restart the rack starts from the scene named `default`, if there is one.
-  - Off, it is the script's: PSETs save and recall it, and each script starts
+- **keep rack**: sets who the rack belongs to.
+  - On (the default), the rack is yours. It continues to run across script
+    changes, and a script's PSETs neither save it nor change it. Save it as a
+    scene. After a restart, the rack starts from the scene named `default`, if
+    there is one.
+  - Off, the rack is the script's. PSETs save and recall it. Each script starts
     from its own PSET or the default scene.
 
-  Older versions always put the rack in PSETs. Those PSETs still recall it,
-  with **keep rack** off. Saving over one with it on leaves the rack out.
-
+  Older versions always put the rack in PSETs. Those PSETs still recall it when
+  **keep rack** is off. If you save over one with **keep rack** on, the new
+  PSET does not contain the rack.
 - **fade**: the fade time for loading and bypass.
 
-The page and the params menu show the same things; change them in either.
-With no script loaded you can still place, move and bypass effects and set
-dry/wet, but effect params, sends, input and scenes need a running
-script: load the **fx** script below for those.
+The page and the params menu show the same things. You can change them in
+either. With no script loaded, you can still place, move and bypass effects and
+set dry/wet. Effect params, sends, input and scenes need a running script. Load
+the **fx** script below for those.
 
 ### The fx script host
 
-In addition to the mod, the script installs **fx** in SELECT. It turns the rack into a mixing
-console for norns' audio inputs or a sound file, while no other script is running.
-It needs the mod to be enabled. Turn E1 to move between its five pages.
+The mod also installs a script, **fx** in SELECT. It turns the rack into a mixing
+console for the norns audio inputs or a sound file, with no other script. The mod
+must be enabled. Turn E1 to move between the five pages.
 
-**MIX** has a strip for each level the rack has, with the rack's meters:
+**MIX** has a strip for each level in the rack, with the rack's meters:
 
 ![MIX: console strips with faders and meters, a file playing](docs/img/fx-mix.png)
 
@@ -251,140 +292,190 @@ It needs the mod to be enabled. Turn E1 to move between its five pages.
 | snd, ret (a, b) | a send's level and its return               | where it taps / where it returns: pre or post insert                            |
 | out             | the rack's output, which is LEVELS > engine | the dry input monitor on / off                                                  |
 
-E2 selects a strip; K3 mutes it, and K3 again brings the level back.
-Play and each mute are also params (`fxh_play`, `fxh_mute_in` ...
-`fxh_mute_out`), for MIDI maps; they are not saved in PSETs.
-Meters: the rack's input on `in`, each send's effects on its `ret`, the
-rack's output on `out`.
+E2 selects a strip. K3 mutes it, and K3 again brings the level back.
 
-**RACK** is the rack page from SYSTEM > MODS > fx, with everything working
-since a script is running: effects, order, bypass, dry/wet, each effect's
+Play and each mute are also params (`fxh_play`, `fxh_mute_in` ...
+`fxh_mute_out`), so you can map them to MIDI. PSETs do not save them.
+
+The `in` meter shows the rack's input. Each `ret` meter shows the effects of
+its send. The `out` meter shows the rack's output.
+
+**RACK** is the rack page from SYSTEM > MODS > fx. Everything on it works,
+because a script is running: effects, order, bypass, dry/wet, each effect's
 params and presets, the sends and input routing, and scenes.
 
 ![RACK: the rack page inside the script, two inserts loaded](docs/img/fx-rack.png)
 
-**FILE** plays a mono or stereo sound file from `dust/audio` through the rack:
-K3 chooses a file, K2 plays and stops, E2 seeks and E3 sets its level. It
-loops unless loop is turned off with K1 + K2 (hold K1 first) or in the
-params menu. The file streams from disk,
-so it can be any length.
+**FILE** plays a mono or stereo sound file from `dust/audio` through the rack.
+K3 chooses a file. K2 plays and stops. E2 seeks and E3 sets the level. The file
+loops by default. To turn the loop off, hold K1 and press K2, or use the params
+menu. The file streams from disk, so it can be any length.
 
 ![FILE: a file playing, with its position and level](docs/img/fx-file.png)
 
-**TAPE** is a four-track recorder built around the rack. It captures the sound
-at the end of the chain. Each track can play **direct** to the output, pass
-through the **rack** for imprinting effects onto them (and maybe re-recording), or be turned **off**.
+**TAPE** is a four-track recorder built around the rack. It records the sound at
+the end of the chain. Each track plays in one of three ways:
 
-| control           | does                                                                                                                                                    |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| E2                | scrub along the tape                                                                                                                                    |
-| E3                | select the tape, the tracks or pair of tracks(stereo) to record or track editing                                                                        |
-| K2                | play / stop; on a take, stop takes you back to where it began                                                                                           |
-| K2 held           | go to the start of the tape; hold again to go to the end of the last take                                                                               |
-| K3                | starts/stops recording;                                                                                                                                 |
-| E3 on edit option | Edit; keep turning right to change the track. In Edit, K2 lifts, K3 drops, K1 + K2 splits or joins, K1 + E2 slides a take, K1 + E3 moves the loop along |
-| K1 + E1           | playback speed, negative values plays backwards                                                                                                         |
-| K1 + E2, K1 + E3  | set loop start, loop end (not in Edit)                                                                                                                  |
-| K1 + K2           | loop on / off                                                                                                                                           |
-| K1 + K3           | undo the last take; again to redo it                                                                                                                    |
+- **direct**: straight to the output.
+- **rack**: through the effects. You can then record the result back to a track.
+- **off**: not at all.
+
+| control          | does                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------- |
+| E2               | move along the tape                                                                         |
+| E3               | select the tape menu, a track or a stereo pair to record to, or Edit                        |
+| K2               | play / stop. The first stop after a take goes back to where the take began                  |
+| hold K2          | go to the start of the tape. Hold it again to go to the end of the last take                |
+| K3               | start / stop recording                                                                      |
+| K1 + E1          | playback speed. Negative values play backwards                                              |
+| K1 + E2, K1 + E3 | set the loop start, set the loop end                                                        |
+| K1 + K2          | loop on / off                                                                               |
+| K1 + K3          | undo the last take. Press again to redo it                                                  |
+
+To reach **Edit**, turn E3 right past the last pair. To change the track there,
+continue to turn E3 to the right. Some controls do a different job in Edit:
+
+| control in Edit | does                                    |
+| --------------- | --------------------------------------- |
+| K2              | lift                                    |
+| K3              | drop                                    |
+| K1 + K2         | split a take, or join two takes         |
+| K1 + E2         | slide a take                            |
+| K1 + E3         | move the loop along by its own length   |
 
 ![TAPE: the deck while recording to tracks 3 and 4](docs/img/fx-tape.png)
 
-The bars between the reels show the level of an incoming take, even while the
-tape is stopped. You get one bar for a mono track or two for a stereo pair,
-with peaks held briefly. Below them, the tape passes the erase, record and play
-heads, and each head lights up when it is working. The icon beside the left
-reel follows K2, and the one beside the right reel follows K3. It shows play
-and record, loop and undo while K1 is held, or entry to the tape menu. Lit
-squares show which tracks will record. The four lanes show each track's
-recordings. The menu opens, creates, renames and deletes tapes, erases a track,
+The page shows these things:
+
+- **The bars between the reels** show the level of an incoming take, even while
+  the tape is stopped. A mono track has one bar and a stereo pair has two. The
+  bars hold the peaks briefly.
+- **The heads** are below the bars. The tape passes the erase, record and play
+  heads, and each head lights up when it works.
+- **The icons beside the reels** show what the keys do. The left icon follows K2
+  and the right icon follows K3. They show play and record, or loop and undo
+  while you hold K1. They also show when K3 opens the tape menu.
+- **The four lanes** show the recordings on each track. Lit squares show which
+  tracks will record.
+
+The tape menu opens, creates, renames and deletes tapes. It also erases a track,
 changes the record mode and sets loop points at the tape head.
 
 ![The machines while recording: studio, vintage, cassette and minidisc](docs/img/fx-machines.png)
 
-**TRACKS** is the tape's mixer and works like MIX: E2 track, E3 level, K1 + E3
-pan, K2 where the track plays (direct, off, rack), K3 mute. Hold K1 + K2 to silence
-the tape (break) or K1 + K3 to repeat a short piece of it (chop); K1 + E2 sets how
-long that piece is. The tape runs on underneath, so it comes back in time.
+**TRACKS** is the mixer for the tape. It works like MIX:
+
+| control      | does                                             |
+| ------------ | ------------------------------------------------ |
+| E2           | select a track                                   |
+| E3           | level                                            |
+| K1 + E3      | pan                                              |
+| K2           | where the track plays: direct, off or rack       |
+| K3           | mute                                             |
+| hold K1 + K2 | break: silence the tape                          |
+| hold K1 + K3 | chop: repeat a short piece of the tape           |
+| K1 + E2      | the length of the piece that chop repeats        |
+
+The tape continues to run during a break or a chop, so it comes back in time.
 
 ![TRACKS: a strip per track, the fourth one muted](docs/img/fx-tracks.png)
 
-- Recording to track 1, 2, 3 or 4 makes a mono take. Recording to 1+2 or 3+4
-  makes a stereo take, panned left and right.
-- To print effects onto a track, send that track through the rack and record
-  back onto the same track. To bounce tracks 1 and 2 onto 3+4, route 1 and 2
-  to `rack` and record to `3+4`. Lower `in` and `file` on MIX if they should
-  not be included.
-- New takes overdub what is already there. Choose `replace` in record mode to
-  overwrite instead. A track that plays through the rack is always replaced
-  when it records, so it cannot be heard twice.
-- Lift removes the loop, or the piece under the tape head, from the selected
-  tracks and keeps it in the clip memory. Drop puts it at the current head
-  position, on another track or tape if you choose. Drop it again to repeat
-  it. The menu can also copy a piece without lifting it. Undo reverses a lift
-  or drop.
-- Split cuts a take in two, so that you can lift or slide each part on its own.
-  Slide moves a take until it meets the next one. `lift all tracks` in the menu
-  lifts from all four tracks, and `merge drop` mixes that onto a track or pair.
-- `machine` in the tape menu chooses how the recorder behaves: `clean` (the
-  default, with no added colour), `studio`, `vintage`, `cassette` or
-  `minidisc`. `wear` ages the machine. `calibrate...` adjusts record level,
-  bias, azimuth, speed, wow, flutter, hiss and crosstalk. Minidisc adds record
-  level, disc mode and laser error. Saturation and the record-side bandwidth
-  stay with each take; playback noise and drift follow the machine and can be
-  changed later. The tape remembers all of these settings.
-- `grid...` puts the tape in time. Choose a bar, beat, half-beat or quarter-beat
-  grid, then movement, loop points and drops land on grid lines. Positions are
-  shown as bar.beat.sixteenth. The tape remembers tempo, grid and beats per
-  bar, and norns follows that tempo while a grid is active. In `on the grid`
-  mode, takes begin and end on the next line. Press K3 once more while a take
-  is waiting to end it immediately. A take can count in for one or two bars,
-  and a click can stay running; the count-in and click are never recorded.
-- The tape plays and records from 25 to 200 percent speed, forwards or
-  backwards. A take recorded at half speed is an octave higher and twice as
-  fast at normal speed. Speed changes can glide, even during a take, but the
-  tape waits for the take to end before changing direction. Speed is not saved.
-- A take can wait for sound. In the tape menu, set `take starts` to `on signal`
-  and choose a signal level. K3 then arms the take and shows a blinking ring.
-  A stopped tape waits for a loud enough signal. A playing tape keeps moving
-  and starts recording when the signal appears. The marks beside the VU show
-  the threshold.
-- Tapes are 30 seconds, 1 to 5 minutes or 5:49 long (`new tape length` in the
-  tape menu) and are held in memory, about 45 MB per minute. One that does not
-  fit is refused.
-- Takes are saved when they end, to `dust/audio/fx/tapes/<name>/` as WAV files.
-- `save mix as file` in the menu plays the tape and saves what you hear, effects
-  included, as a stereo WAV in `dust/audio/fx/mixes`. With the loop on it saves
-  the loop, at its exact length.
-- The whole tape can be worked from a MIDI controller. The settings are in
-  PARAMETERS > EDIT > tape and the actions in `tape buttons`; map them in
-  PARAMETERS > MAP. `docs/TAPE_CONTROLS.md` lists them all, and compares the
-  controls with the OP-1's.
+Recording:
+
+- **Mono and stereo.** Recording to track 1, 2, 3 or 4 makes a mono take.
+  Recording to 1+2 or 3+4 makes a stereo take, panned left and right.
+- **Overdub and replace.** New takes add to what is already on the track. To
+  overwrite it instead, choose `replace` in record mode. A track that plays
+  through the rack is always replaced when it records, so you do not hear it
+  twice.
+- **Record effects onto a track.** Send the track through the rack and record
+  back to the same track.
+- **Bounce tracks 1 and 2 to 3+4.** Set tracks 1 and 2 to `rack` and record to
+  `3+4`. To leave out the inputs and the sound file, lower `in` and `file` on MIX.
+- **Start on the first sound.** In the tape menu, set `take starts` to
+  `on signal` and choose a signal level. K3 then arms the take and shows a
+  blinking ring. A stopped tape waits for a loud enough signal. A playing tape
+  continues to move, and starts to record when the signal appears. The marks
+  beside the bars show the threshold.
+
+Editing:
+
+- **Lift** removes a piece from the selected tracks and keeps it in memory. The
+  piece is the loop, or the take under the tape head. The menu can also copy a
+  piece without lifting it.
+- **Drop** puts the piece at the tape head. You can choose another track or tape
+  first. Drop it again to repeat it. Undo reverses a lift or a drop.
+- **Split** cuts a take in two, so that you can lift or slide each part on its
+  own.
+- **Slide** moves a take until it meets the next one.
+- **`lift all tracks`** in the menu lifts from all four tracks. **`merge drop`**
+  mixes that onto a track or a pair.
+
+Sound and time:
+
+- **`machine`** in the tape menu sets how the recorder behaves: `clean`, `studio`,
+  `vintage`, `cassette` or `minidisc`. `clean` is the default and adds no color.
+  The tape remembers all of the machine settings.
+  - `wear` ages the machine.
+  - `calibrate...` adjusts record level, bias, azimuth, speed, wow, flutter, hiss
+    and crosstalk. For minidisc, it adjusts record level, disc mode and laser
+    error.
+  - Saturation and the record-side bandwidth stay with each take. Playback noise
+    and drift follow the machine, so you can change them later.
+- **`grid...`** puts the tape in time. Choose a grid of a bar, beat, half beat or
+  quarter beat. Movement, loop points and drops then land on grid lines, and
+  positions show as bar.beat.sixteenth.
+  - The tape remembers tempo, grid and beats per bar. norns follows that tempo
+    while a grid is active, unless norns follows an external clock.
+  - In `on the grid` mode, takes start and end on the next line. To end a waiting
+    take immediately, press K3 once more.
+  - A take can have a count-in of one or two bars, and a click can stay on. The
+    tape never records the count-in or the click.
+- **Speed** goes from 25 to 200 percent, forwards or backwards. A take recorded at
+  half speed is an octave higher and twice as fast at normal speed. Speed changes
+  can glide, even during a take. To change direction, the tape waits for the take
+  to end. The tape does not save the speed.
+
+Files and MIDI:
+
+- **Length and memory.** Tapes are 30 seconds, 1 to 5 minutes, or 5:49 long. Set
+  this with `new tape length` in the tape menu. norns holds the tape in memory, at
+  about 45 MB per minute, and refuses a tape that does not fit.
+- **Takes** are saved when they end, as WAV files in `dust/audio/fx/tapes/<name>/`.
+- **`save mix as file`** in the menu plays the tape and saves what you hear,
+  effects included. The result is a stereo WAV in `dust/audio/fx/mixes`. With the
+  loop on, it saves the loop at its exact length.
+- **MIDI.** You can work the whole tape from a MIDI controller. The settings are in
+  PARAMETERS > EDIT > tape and the actions are in `tape buttons`. Map them in
+  PARAMETERS > MAP. [docs/TAPE_CONTROLS.md](docs/TAPE_CONTROLS.md) lists them all
+  and compares the controls with those of the OP-1.
 
 Notes:
 
-- The norns monitor (the dry input, mixed after the rack) is muted while the
-  script runs, so you hear the input through the rack only; `out` K2 or the
-  `dry monitor` param brings it back. LEVELS > monitor is restored when the
-  script ends.
-- At its first start the script turns the input level up.
-- When the script ends it saves its own settings to `dust/data/fx/last.pset`
-  and the rack, input and send levels as a scene, `dust/data/fx/last.fxs`
-  (not listed with the scenes), and reads them back at the next start: the
-  console comes back as you left it, also after a restart. With **keep
-  rack** on, a rack that is already running wins and the saved scene is
-  loaded only when nothing runs; with it off, `last.pset` holds the whole
-  console and the saved scene is not used.
+- The norns monitor is the dry input, mixed in after the rack. The script mutes
+  it while it runs, so you hear the input through the rack only. To bring it
+  back, press K2 on `out` or use the `dry monitor` param. When the script ends,
+  it restores LEVELS > monitor.
+- At its first start, the script turns the input level up.
+- When the script ends, it saves the console, and it reads it back at the next
+  start. The console comes back as you left it, also after a restart. The
+  script saves two files:
+  - `dust/data/fx/last.pset` holds the script's own settings.
+  - `dust/data/fx/last.fxs` is a scene with the rack, input and send levels.
+    The list of scenes does not show it.
+- **keep rack** sets which file restores the rack. With it on, the script loads
+  the saved scene only when no rack is running. A rack that is already running
+  stays. With it off, `last.pset` holds the whole console and the script does
+  not use the saved scene.
 - PSETs saved from the script's params menu hold the whole console only with
-  **keep rack** off. With it on they hold the script's own settings: file,
+  **keep rack** off. With it on, they hold the script's own settings: file,
   level, loop and dry monitor.
-- `out` is the norns engine level, which every script shares. Mutes are
-  undone when the script ends.
+- `out` is the norns engine level, which every script shares. When the script
+  ends, it undoes the mutes.
 
 ## Writing an effect
 
-Here is the shortest possible effect, written in SuperCollider as `lib/` inside
-your mod:
+Put the SuperCollider file in `lib/` of your mod:
 
 ```supercollider
 FxMyDelay {
@@ -400,11 +491,11 @@ FxMyDelay {
 ```
 
 The function receives the stereo input and returns the wet signal. Its other
-arguments become lagged controls. `tail` is how long the output keeps ringing
-after the effect is removed.
+arguments become lagged controls. `tail` is how long the output continues to
+ring after you remove the effect.
 
-That file can be the whole plugin. Give the controls specs and the rack makes
-the params itself; the file only has to be somewhere under `dust/code`:
+That file can be the whole plugin. If you give the controls specs, the rack
+makes the params itself. The file only has to be somewhere under `dust/code`:
 
 ```supercollider
 FxUnit.register(\mydelay, { |in, time = 0.3, fb = 0.4| ... }, (
@@ -415,11 +506,11 @@ FxUnit.register(\mydelay, { |in, time = 0.3, fb = 0.4| ... }, (
 ```
 
 A control without a spec gets one if SuperCollider has a spec of that name
-(`\freq`, `\rq`, ...) and is otherwise left at its default. The default
+(`\freq`, `\rq`, ...). Otherwise the control stays at its default. The default
 value is the one in the function. `instances: 2` offers two copies from the
 start.
 
-Inside the function these read the shared signals:
+Inside the function, these read the shared signals:
 
 |                               |                                              |
 | ----------------------------- | -------------------------------------------- |
@@ -457,13 +548,12 @@ Param types: `control` (default), `taper`, `number`, `option`, `binary`.
 `instances = 2` offers two copies. A Lua description replaces the specs.
 
 Factory presets go in `presets/<name>/<preset>.fxp` in the plugin's directory.
-Save them on the device from **fx scenes** and copy them from
+Save them on the device from **fx scenes**, then copy them from
 `dust/data/fx/presets/<name>/`.
 
 ## Scripts
 
-A script can ask fx to build a rack during `init`, without treating fx as a
-required dependency:
+A script can ask for a rack in its `init`, without a hard dependency on fx:
 
 ```lua
 local ok, fx = pcall(require, 'fx/lib/fx')
@@ -477,21 +567,25 @@ end
 ```
 
 `insert`, `a` and `b` list effects in slot order. Each entry is a name, or a
-table containing the name, dry/wet (`mix`), bypass and any effect params.
-Naming an effect twice uses another copy if one is available. `params` sets fx
-params by id. Use a scene name as a string instead of the table to request a
-saved rack. Effects that are not installed are skipped.
+table with the name, its dry/wet (`mix`), `bypass` and own params. If you name
+an effect twice, the second one uses a second copy, if there is one. `params`
+sets any fx param by id. To load a scene, pass its name as a string instead of
+the table. The rack skips effects that are not installed.
 
-This is a request, not an override. With **keep rack** on, a rack that is
-already running takes priority. With it off, values loaded from the script's
-PSET take priority. Add `replace = true` to take over a running rack anyway.
-Requests made after `init` follow the same rules and are applied immediately.
+The call is a request, and other settings can come first:
+
+- With **keep rack** on, a rack that is already running comes first.
+- With **keep rack** off, the fx values in the PSET that the script loads come
+  first.
+
+Add `replace = true` to take over a running rack anyway. If you call
+`fx.request` later than `init`, it applies at once, under the same rule.
 
 ## Engines
 
-Nothing is needed for inserts or the send levels in **fx sends**. An engine
-that wants per-voice sends can write to `FxSetup.sendA` / `FxSetup.sendB`
-(also `~sendA` / `~sendB`), as in v1.
+An engine needs no changes for inserts or for the send levels in **fx sends**.
+An engine that wants per-voice sends can write to `FxSetup.sendA` /
+`FxSetup.sendB` (also `~sendA` / `~sendB`), as in v1.
 
 ## Tests
 
