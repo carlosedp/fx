@@ -2,12 +2,12 @@
 
 fx adds an **effects rack** behind any norns script. It gives you four **insert**
 slots in series and two **send** chains, each with two slots. The rack can also
-process your audio inputs and softcut, and the included **fx** script turns it
+process your audio inputs and softcut. The included **fx** script turns the rack
 into a small mixing console for live sound or a file.
 
-Effects are supplied by separate effect mods, such as fx_tanh, fx_dverb, and
-fx_delay. fx v2 works with effects made for the original fx, and new effects
-can live in a single SuperCollider file.
+Separate effect mods, such as fx_tanh, fx_dverb, and fx_delay, supply the
+effects. fx v2 works with effects made for the original fx. A new effect can be
+a single SuperCollider file.
 
 This manual covers **v2**, vehka's rewrite of
 [sixolet/fx](https://github.com/sixolet/fx) and sonoCircuit's fork for norns
@@ -62,13 +62,14 @@ fx v2 needs **norns 3.x** to route softcut. The rest of it also works on older
 norns releases. It replaces v1 in the `dust/code/fx` folder, so keep only one
 copy of fx in `dust`.
 
-If no previous version of fx is installed, simply install it using maiden:
+If you have another version of fx, such as a v1 fork, uninstall it before you
+install v2. You can also back it up, but keep the backup outside `dust/`.
+
+Install fx from maiden:
 
 ```text
 ;install https://github.com/vehka/fx
 ```
-
-In case you already have other fx v1 forks installed, uninstall or back it up before installing v2.
 
 Then install one or more effect mods. For example, in maiden:
 
@@ -79,10 +80,10 @@ Then install one or more effect mods. For example, in maiden:
 
 1. Turn on **fx** and each effect you want to use in **SYSTEM > MODS**.
 2. Restart norns. If SuperCollider fails after a menu restart, power norns off
-   and on again; see [Troubleshooting](#troubleshooting).
+   and on again. See [Troubleshooting](#troubleshooting).
 
-> Keep the only copy of fx under `dust/`. An old backup such as
-> `dust/code/fx-old` is still compiled, and two copies of `FxBase` can make
+> Keep only one copy of fx under `dust/`. SuperCollider still compiles an old
+> backup such as `dust/code/fx-old`. Two copies of `FxBase` can make
 > SuperCollider fail and leave you with no sound.
 
 ## Quick start
@@ -91,39 +92,41 @@ Then install one or more effect mods. For example, in maiden:
 
 1. Load a script, for example _awake_.
 2. Open **SYSTEM > MODS > fx**. The cursor is on `ins 1`.
-3. Hold **K1** and turn **E3** to scroll through the effects; let go of K1 to
-   load the one shown.
-4. Turn **E3** to set its dry/wet, **K3** to bypass it.
+3. Hold **K1** and turn **E3** to scroll through the effects. Release K1 to load
+   the one shown.
+4. Turn **E3** to set its dry/wet. Press **K3** to bypass it.
 
-Everything can also be done from **PARAMETERS > EDIT**, at the end of the
+You can also do all of this from **PARAMETERS > EDIT**, at the end of the
 script's params.
 
 ### With no script, for an external instrument or a file
 
-Load **fx** script from SELECT. Turn
-the `in` fader up on the MIX page, go to RACK with **E1** and load effects as
-above. See [The fx script](#the-fx-script-a-mixing-console).
+1. Load the **fx** script from SELECT.
+2. On the MIX page, turn up the `in` fader.
+3. Turn **E1** to go to the RACK page, and load effects as above.
 
-Now the whole rack is available for processing your gear plugged into norns' inputs.
+The whole rack now processes the gear you plug into the norns inputs. See
+[The fx script](#the-fx-script-a-mixing-console).
 
 ## How the rack is wired
 
 ![Signal flow of the fx rack](docs/img/routing.svg)
 
 - The **main bus** is SuperCollider's output, where every script's engine
-  plays. Sources join it at the top: the engine, then the audio inputs and
-  softcut if you bring them in.
+  plays. Sources join it at the top. The engine comes first, then the audio
+  inputs and softcut if you bring them in.
 - The **inserts** process the main bus in place, one after the other.
 - Each **send** takes a copy of the main bus, either before the inserts
-  (**pre**) or after them (**post**), runs it through its own effects and adds
-  the result back, again before or after the inserts. A send can also feed the
-  other send (a delay into a reverb).
+  (**pre**) or after them (**post**). It runs the copy through its own effects.
+  It then adds the result back, again before or after the inserts. A send can
+  also feed the other send, for example a delay into a reverb.
 - After the rack, the sound goes to the **norns mixer** as usual: LEVELS >
   engine, the built-in reverb and compressor, tape and the output.
 
-In SuperCollider the rack is one group after norns' own output group. Some
-engines (Sines, for one) add an output stage at the end of the node tree when
-they load, so once a script's engine is up the rack moves to the very end.
+In SuperCollider, the rack is one group after norns' own output group. Some
+engines, such as Sines, add an output stage at the end of the node tree when
+they load. For this reason, the rack moves to the very end after the script's
+engine loads.
 
 ## The rack page (SYSTEM > MODS > fx)
 
@@ -132,69 +135,78 @@ they load, so once a script's engine is up the rack moves to the very end.
 _Shown here inside the fx script. In SYSTEM > MODS > fx the title line reads
 FX RACK instead of the script's page names._
 
-The whole rack in signal order: `input`, `ins 1` to `ins 4`, `send a` with
-`a 1` and `a 2`, `send b` with `b 1` and `b 2`, then `sidechain`, `mod 1`,
-the scenes and two settings. On the right are meters for the rack input
-(i), the two sends (a, b) and the rack output (o); at the top, SuperCollider's
-average and peak CPU.
+The page shows the whole rack in signal order:
+
+1. `input`
+2. `ins 1` to `ins 4`
+3. `send a` with `a 1` and `a 2`
+4. `send b` with `b 1` and `b 2`
+5. `sidechain` and `mod 1`
+6. the scenes and two settings
+
+The meters on the right show the rack input (i), the two sends (a, b) and the
+rack output (o). The top of the page shows SuperCollider's average and peak CPU.
 
 | control | does                                                                                    |
 | ------- | --------------------------------------------------------------------------------------- |
 | E2      | select a row                                                                            |
 | E3      | the row's value: an insert's dry/wet, the input or send level, a setting, which scene   |
-| K3      | bypass the effect on/off; load the scene shown; save a scene                            |
+| K3      | on an effect: bypass on/off. On a scene row: load the scene shown, or save a scene      |
 | K1 + E2 | move the effect up or down in its chain                                                 |
-| K1 + E3 | scroll through the effects; **releasing K1** loads the one shown (`-` empties the slot) |
+| K1 + E3 | scroll through the effects. **Release K1** to load the one shown (`-` empties the slot) |
 | K1 + E3 | on a level (input, send, mod, sidechain gain): fine adjustment                          |
 | K1 + K3 | open the row                                                                            |
 | K2      | back                                                                                    |
 
-Hold K1 for a moment before pressing K3 or turning an encoder. A quick tap of
-K1 leaves the menu, as everywhere on norns.
+Hold K1 for a moment before you press K3 or turn an encoder. A quick tap of K1
+leaves the menu, as everywhere on norns.
 
 **Fine adjustment**: K1 + E3 moves a level, or a param in an opened row, in
-steps a twentieth of the normal size, and shows more decimals while K1 is
-held. Use it for a fine dry/wet too. Params that count or choose keep their
-normal step.
+steps a twentieth of the normal size. The page shows more decimals while you
+hold K1. In an opened row, you can also use this for a fine dry/wet. Params that
+count or choose keep their normal step.
 
 **Opening a row** (K1 + K3) shows its params in place of the list:
 
-- an effect: bypass, dry/wet, its own params, then **preset** (E3 picks a
-  preset, K3 loads it), **save preset...** and **copies**;
-- `input`: level, stereo/mono, softcut;
-- a send: level, tap, return level, return to, and its level into the other
-  send;
-- `sidechain`: source and gain; `mod 1`: all four mod values.
+- **An effect** shows bypass, dry/wet and its own params. Below them are
+  **preset**, **save preset...** and **copies**. For **preset**, E3 picks a
+  preset and K3 loads it.
+- **`input`** shows level, stereo/mono and softcut.
+- **A send** shows level, tap, return level, return to, and its level into the
+  other send.
+- **`sidechain`** shows source and gain.
+- **`mod 1`** shows all four mod values.
 
-E2 selects, E3 changes (K1 + E3 finely), K3 toggles a switch or loads a
-preset, K2 goes back. Opening an empty slot says "empty slot".
+In an opened row, E2 selects a param and E3 changes it. K1 + E3 changes it
+finely. K3 toggles a switch or loads a preset. K2 goes back. If you open an
+empty slot, the page says "empty slot".
 
-Below the rack:
+Below the rack are these rows:
 
-- **scene**: E3 picks a scene (`?` until loaded), K3 loads it.
+- **scene**: E3 picks a scene and K3 loads it. A `?` marks a scene that is not
+  loaded yet.
 - **save scene...**: asks for a name.
-- **keep rack**: who the rack belongs to; see
+- **keep rack**: sets who the rack belongs to. See
   [Keep rack](#keep-rack-across-script-changes).
-- **fade**: how long effects take to fade in and out when loaded, removed or
-  bypassed.
+- **fade**: how long effects take to fade in and out when you load, remove or
+  bypass them.
 
-With no script loaded you can still load, move and bypass effects and set
+With no script loaded, you can still load, move and bypass effects and set
 dry/wet. Everything else on the page is a param, and params exist only while a
-script runs: those rows are dim and say "needs a script". The fx script is
-there for exactly that case.
+script runs. Without a script, those rows are dim and say "needs a script". Load
+the fx script when you want to use them without another script.
 
 ## The fx script: a mixing console
 
-Load **fx** from SELECT. It is installed with the mod and needs the mod turned
-on; without it, the screen says so. It processes what is patched into the
-norns inputs, or a sound file, with no other script. **E1** switches between
-three pages.
+Load **fx** from SELECT. The mod installs it, and it needs the mod turned on. If
+the mod is off, the screen says so. The script processes the norns inputs, or a
+sound file, with no other script. **E1** switches between three pages.
 
 ### MIX
 
 ![The MIX page, with a file playing](docs/img/fx-mix.png)
 
-One strip per level, with the rack's meters beside the faders:
+The page has one strip per level, with the rack's meters beside the faders:
 
 | strip        | fader (E3)                                  | K2                                                                                    |
 | ------------ | ------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -204,29 +216,30 @@ One strip per level, with the rack's meters beside the faders:
 | `ret` (a, b) | how loud the send comes back                | where it returns: pre or post insert                                                  |
 | `out`        | the rack's output, which is LEVELS > engine | the dry input monitor on / off                                                        |
 
-**E2** selects a strip. **K3** mutes it, and K3 again brings the level back.
-The meters show the rack's input on `in`, each send's effects on its `ret`,
-and the rack's output on `out`. The line above the faders shows what K2 does
-on each strip.
+**E2** selects a strip. **K3** mutes it, and K3 again brings the level back. The
+line above the faders shows what K2 does on each strip.
 
-Play and each strip's mute are also params (PARAMETERS > EDIT > file player
-> play, and the **mutes** group), so they can be mapped to MIDI buttons. They
-are not saved: loading a PSET never starts the file or leaves a strip muted.
+The `in` meter shows the rack's input. Each `ret` meter shows the effects of its
+send. The `out` meter shows the rack's output.
+
+Play and each strip's mute are also params, so you can map them to MIDI buttons.
+They are in PARAMETERS > EDIT, under **file player** and **mutes**. PSETs do not
+save them. Loading a PSET never starts the file or leaves a strip muted.
 
 ### RACK
 
 ![The RACK page, with two inserts loaded](docs/img/fx-rack.png)
 
-The rack page from SYSTEM > MODS > fx, with the same controls. Since a script is
-running, everything on it works: effect params and presets, the send and
-input routing, and loading and saving scenes.
+This is the rack page from SYSTEM > MODS > fx, with the same controls.
+Everything on it works, because a script is running. This includes effect params
+and presets, the send and input routing, and loading and saving scenes.
 
 ### FILE
 
 ![The FILE page, with a file playing](docs/img/fx-file.png)
 
-A player for mono or stereo sound files in `dust/audio`, playing into the rack
-like an engine. The file streams from disk, so it can be any length.
+This page plays mono or stereo sound files from `dust/audio` into the rack, like
+an engine. The file streams from disk, so it can be any length.
 
 | control | does             |
 | ------- | ---------------- |
@@ -236,189 +249,206 @@ like an engine. The file streams from disk, so it can be any length.
 | E2      | seek             |
 | E3      | file level       |
 
-The top right shows `loop` or `once`. For K1 + K2, hold K1 for a moment
-first, as on the RACK page: the hint at the bottom changes to `K2 loop off`
-(or `on`) when K2 is ready to switch it. Loop is also in the params menu
-(PARAMETERS > EDIT > file player).
+The top right shows `loop` or `once`. To switch the loop, hold K1 for a moment
+first, as on the RACK page. The hint at the bottom changes to `K2 loop off` (or
+`on`) when K2 is ready. Loop is also in PARAMETERS > EDIT > file player.
 
 ### Good to know
 
-- **The dry monitor is muted** while the script runs, so you hear the input
-  only through the rack. `out` K2 (or the `dry monitor` param) brings it back.
-  Your LEVELS > monitor setting is restored when you leave the script.
-- **The input is turned up** at the script's very first start.
-- **It remembers.** When the script ends it saves its own settings (file,
-  level, loop, dry monitor) to `dust/data/fx/last.pset`, and the rack, input
-  and send levels as a scene, `dust/data/fx/last.fxs`. The next start reads
-  them back, so the console comes back as you left it, also after a restart.
-  The saved scene is not in the scene lists.
-  - With **keep rack** on, a rack that is already running wins: the saved
-    scene is loaded only when nothing is running, as after a restart.
-  - With **keep rack** off, `last.pset` holds the whole console and the
-    saved scene is not used.
+- **The script mutes the dry monitor** while it runs, so you hear the input only
+  through the rack. To bring the monitor back, press K2 on `out` or use the
+  `dry monitor` param. When you leave the script, it restores your LEVELS >
+  monitor setting.
+- **The script turns the input up** at its very first start.
+- **The script remembers the console.** When it ends, it saves two files. The
+  next start reads them back, so the console comes back as you left it, also
+  after a restart.
+  - `dust/data/fx/last.pset` holds the script's own settings: file, level, loop
+    and dry monitor.
+  - `dust/data/fx/last.fxs` is a scene with the rack, input and send levels. The
+    scene lists do not show it.
+- **keep rack changes what the script restores.**
+  - On, a rack that is already running stays. The script loads the saved scene
+    only when no rack is running, as after a restart.
+  - Off, `last.pset` holds the whole console, and the script does not use the
+    saved scene.
 - **PSETs** saved from the script's params menu hold the whole console, rack
-  included, only with **keep rack** off. With it on they hold the script's
-  own settings: file, level, loop and dry monitor. Save the rack as a scene.
-- **`out` is the norns engine level**, which every script shares. Mutes are
-  undone when the script ends, so the next script is never left silent.
-- To record the result, use norns **TAPE**: it records the output, rack
-  included.
+  included, only with **keep rack** off. With it on, they hold only the script's
+  own settings, so save the rack as a scene.
+- **`out` is the norns engine level**, which every script shares. When the script
+  ends, it undoes the mutes, so the next script is never left silent.
+- To record the result, use norns **TAPE**. It records the output, rack included.
 
 ## The params menu
 
-At the end of every script's PARAMETERS > EDIT, after an `fx` separator:
+The fx params are at the end of every script's PARAMETERS > EDIT, after an `fx`
+separator:
 
-- **one group per effect**: its `slot` (none / send a / send b / insert),
+- **One group per effect**: its `slot` (none / send a / send b / insert),
   `bypass`, `dry/wet` (inserts only) and the effect's own params.
-- **fx rack**: what is in each slot (`insert 1` ... `send b 2`). Older (v1)
+- **fx rack**: the effect in each slot (`insert 1` ... `send b 2`). Older (v1)
   effects have their bypass here too, as `<effect> bypass`.
 - **fx input**: input level, stereo/mono, softcut.
-- **fx sends**: per send, its level, tap, return level, return to, and its level
-  into the other send.
+- **fx sends**: for each send, its level, tap, return level, return to, and its
+  level into the other send.
 - **fx sidechain + mod**: sidechain source and gain, mod 1 to 4.
 - **fx scenes**: scenes (the whole rack) and effect presets.
 
-**Choosing an effect is scroll-then-confirm.** On a slot row (`insert 1:
-delay`, or an effect's `slot`), E3 only moves the choice and adds a `?`;
-**K3 applies it**. Scrolling past an effect never loads it.
+**You scroll to an effect, then apply it.** This applies to the slot rows:
+`insert 1: delay`, for example, or an effect's `slot`. E3 only moves the choice
+and adds a `?`. **K3 applies it**. Scrolling past an effect never loads it.
 
-Everything here can be mapped to MIDI. With **keep rack** off it is also
-saved in the script's PSETs, except the slot rows themselves (each effect's
-position is saved instead); with it on, PSETs leave the fx params out (see
-[Keep rack](#keep-rack-across-script-changes)).
+You can map everything here to MIDI.
+
+PSETs hold the fx params only with **keep rack** off. They do not hold the slot
+rows themselves. They hold each effect's position instead. With **keep rack**
+on, PSETs leave the fx params out. See
+[Keep rack](#keep-rack-across-script-changes).
 
 ## Inserts
 
-- **Four slots, in series**, on the main bus. Each effect replaces the signal
-  in place with its own mix of dry and wet.
-- **Order is slot order.** Move an effect with K1 + E2 on the rack page, or
-  pick another slot for it.
-- **dry/wet** per effect (`100/0` is all dry, `0/100` all wet), and **bypass**
-  per effect.
-- **No clicks.** Effects fade in and out (the `fade` setting), and a removed or
-  bypassed effect keeps ringing: a reverb or delay tail is not cut off.
-  Switching scripts does not cut tails either.
+- **There are four slots, in series**, on the main bus. Each effect replaces the
+  signal in place with its own mix of dry and wet.
+- **Effects run in slot order.** To change the order, move an effect with
+  K1 + E2 on the rack page, or pick another slot for it.
+- **Each effect has dry/wet and bypass.** `100/0` is all dry and `0/100` is all
+  wet.
+- **Changes do not click.** Effects fade in and out over the `fade` time. A
+  removed or bypassed effect continues to ring, so a reverb or delay tail is not
+  cut off. Switching scripts does not cut tails either.
 
 ## Sends
 
 A send is a separate chain with two slots, always 100% wet.
 
-- **send level** is how much of the main bus goes in. It works with any
-  script: the voices don't need to support sends. Voices that do (nb voices,
-  fx-aware engines) still add their own sends on top.
-- **tap: pre or post insert** is where that copy is taken.
-- **return level** is how loud the send comes back, and **return to** is where:
-  before the inserts (they then process the send too) or after them.
-- **a to send b / b to send a** feeds one send's output into the other, for a
-  delay into a reverb.
-- A send with no effects in it is muted, so the dry signal is never doubled.
+- **send level** is how much of the main bus goes in. It works with any script,
+  because the voices do not need to support sends. Voices that do support them
+  (nb voices, fx-aware engines) still add their own sends on top.
+- **tap: pre or post insert** is where the send takes its copy.
+- **return level** is how loud the send comes back.
+- **return to** is where the send comes back, before or after the inserts. If it
+  returns before them, the inserts process the send too.
+- **a to send b / b to send a** feeds one send's output into the other, for
+  example a delay into a reverb.
+- The rack mutes a send with no effects in it, so the dry signal is never
+  doubled.
 
-**Feedback.** Two settings make a loop: a post-insert tap with a pre-insert
-return (out of the inserts, through the send, back into the inserts), and
-both `a to send b` and `b to send a` above zero. Loops are allowed. Each send
-input has a limiter, so a loop stays below full scale, but it can sustain or
-howl: bring the levels up slowly. A pre tap with a pre return is _not_ a loop.
+**Feedback.** Two settings make a loop:
+
+- a post-insert tap with a pre-insert return. The signal leaves the inserts, goes
+  through the send, and enters the inserts again.
+- both `a to send b` and `b to send a` above zero.
+
+You can use loops. Each send input has a limiter, so a loop stays below full
+scale. The loop can still sustain or howl, so raise the levels slowly. A pre tap
+with a pre return is _not_ a loop.
 
 ## Processing the audio input
 
-Turn up **input level** (rack page `input`, or **fx input** in the params
-menu). The inputs then join the main bus like the engine: the inserts process
-them and the sends tap them. **stereo / mono**: mono sums both inputs to both
-sides, for a single instrument on input 1.
+Turn up **input level** on the `input` row of the rack page, or in **fx input**
+in the params menu. The inputs then join the main bus like the engine. The
+inserts process them and the sends tap them.
 
-The norns **monitor** is the dry input, mixed by norns after the rack. Turn it
-down (LEVELS > monitor) to hear only the processed input. The fx script does
-this for you.
+**stereo / mono**: mono sums both inputs to both sides. Use it for a single
+instrument on input 1.
 
-No extra mod, pass-through engine or JACK patching is needed for this.
+The norns **monitor** is the dry input, which norns mixes in after the rack. To
+hear only the processed input, turn it down in LEVELS > monitor. The fx script
+does this for you.
+
+You need no extra mod, pass-through engine or JACK patching for this.
 
 ## Softcut through the rack
 
-Softcut normally reaches the norns mixer directly, after SuperCollider. On
-norns 3.x set **softcut** to `through rack` (fx input, or the `input` row on the
-rack page) and softcut plays into the rack instead: inserts and sends process
-it like the engine.
+Softcut normally reaches the norns mixer directly, after SuperCollider. On norns
+3.x, you can set **softcut** to `through rack`. The setting is in **fx input**
+and on the `input` row of the rack page. Softcut then plays into the rack
+instead, and the inserts and sends process it like the engine.
 
-Softcut still records the engine at the level LEVELS > "input engine" or the
-script sets, but it records the engine **dry, before the rack**. So softcut
-never records itself, and effects are heard once, on playback.
+Softcut still records the engine, at the level set by LEVELS > "input engine" or
+by the script. It records the engine **dry, before the rack**. As a result,
+softcut never records itself, and you hear the effects once, on playback.
 
 Through the rack, some norns mixer controls behave differently:
 
-- LEVELS > softcut still sets softcut's level. LEVELS > engine also scales
-  softcut too, and softcut shows on the engine meter, not the softcut meter.
-- REVERB > "input softcut" does nothing. Softcut reaches the norns reverb
-  through "input engine"; for reverb on softcut alone, use an fx send.
-- Tape's multitrack "softcut" source records nothing; the main tape still
-  has softcut.
+- LEVELS > softcut still sets softcut's level.
+- LEVELS > engine now scales softcut too.
+- Softcut shows on the engine meter, not the softcut meter.
+- REVERB > "input softcut" does nothing. Softcut reaches the norns reverb through
+  "input engine". For reverb on softcut alone, use an fx send.
+- Tape's multitrack "softcut" source records nothing. The main tape still has
+  softcut.
 
-The routing is put back when a script ends and set up again for the next one.
-Older norns versions have no `softcut` setting.
+When a script ends, the mod puts the routing back. It sets the routing up again
+for the next script. Older norns versions have no `softcut` setting.
 
 ## Sidechain, mod values and tempo
 
-These do nothing by themselves; effects that are written to use them read them.
+These do nothing by themselves. They work only with effects written to read them.
 
 - **sidechain** chooses a key signal: off, the rack input, the audio inputs
-  alone, the output of send a or b, or softcut, scaled by **sc gain**. With
-  `audio in` as the source and the input level at 0, a kick on the input can
-  duck the engine through a ducker effect without being heard itself.
-- **mod 1 to 4** are four 0..1 values. Map them to MIDI or set them from a
+  alone, the output of send a or b, or softcut. **sc gain** scales the signal.
+  For example, set the source to `audio in` and the input level to 0. A kick on
+  the input can then duck the engine through a ducker effect, but you do not hear
+  the kick itself.
+- **mod 1 to 4** are four values from 0 to 1. Map them to MIDI or set them from a
   script, and effects that follow them move.
-- **tempo** follows the norns clock (any clock source), for synced effects.
-  It is followed while a script is loaded.
+- **tempo** follows the norns clock, from any clock source, for synced effects.
+  It follows the clock only while a script is loaded.
 
 ## Presets, scenes and defaults
 
 | what               | where it lives                             | made from                                                                         |
 | ------------------ | ------------------------------------------ | --------------------------------------------------------------------------------- |
 | **effect preset**  | `dust/data/fx/presets/<effect>/<name>.fxp` | one effect's params and dry/wet                                                   |
-| **factory preset** | inside the effect's own folder, read-only  | the same; a user preset of the same name wins                                     |
+| **factory preset** | inside the effect's own folder, read-only  | the same. A user preset of the same name wins                                     |
 | **scene**          | `dust/data/fx/scenes/<name>.fxs`           | every fx param: which effect is where, order, sends, input, every effect's values |
 
-- Save and load from **fx scenes** in the params menu, or on the rack page:
-  `save scene...` and `scene` for whole racks, `preset` and `save preset...`
-  in an opened effect.
-- **save as default** makes a preset the effect's starting values. **save as
-  default scene** makes a scene the one a script gets when nothing else
-  applies (see below).
+- In the params menu, save and load from **fx scenes**.
+- On the rack page, use `save scene...` and `scene` for whole racks. Use `preset`
+  and `save preset...` in an opened effect.
+- **save as default** makes a preset the effect's starting values.
+- **save as default scene** sets the scene that a script gets when nothing else
+  applies. See the list below.
 - Loading a scene removes the effects it does not mention.
 - A script's own **PSETs** hold the fx params only with **keep rack** off.
 
 When a script starts, the rack comes from the first of these that applies:
 
-1. with **keep rack** on, the rack already running; with it off, the fx
-   values in the PSET the script loads;
-2. a rack the script asks for;
-3. the default scene;
-4. each effect's default preset.
+1. With **keep rack** on, the rack that is already running. With it off, the fx
+   values in the PSET the script loads.
+2. A rack the script asks for.
+3. The default scene.
+4. Each effect's default preset.
 
-The fx script adds its own saved scene: see
-[Good to know](#good-to-know).
+The fx script adds its own saved scene. See [Good to know](#good-to-know).
 
 ## Keep rack: across script changes
 
-**keep rack** (on the rack page) decides who the rack belongs to.
+**keep rack** (on the rack page) sets who the rack belongs to.
 
-- **On** (the default), it is yours. It keeps running when you change
-  scripts: the new script's fx params take the live values, and a rack you set
-  up on the rack page with no script loaded is kept too. Tails ring out across
-  the change. A script's PSETs neither save the rack nor change it, so save it
-  as a scene. After a restart the rack starts from the scene named `default`,
-  if there is one.
-- **Off**, it is the script's. The rack is cleared when a script ends, PSETs
-  save and recall it, and each script starts from its own PSET or the default
-  scene.
+- **On** (the default), the rack is yours.
+  - It continues to run when you change scripts, and tails ring out across the
+    change. The new script's fx params take the live values.
+  - It also keeps a rack that you set up on the rack page with no script loaded.
+  - A script's PSETs neither save the rack nor change it, so save it as a scene.
+  - After a restart, the rack starts from the scene named `default`, if there is
+    one.
+- **Off**, the rack is the script's.
+  - The mod clears the rack when a script ends.
+  - PSETs save and recall it.
+  - Each script starts from its own PSET or the default scene.
 
-PSETs saved by earlier versions of fx hold the rack. They recall it with
-**keep rack** off; saving over one with it on leaves the rack out.
+PSETs saved by earlier versions of fx hold the rack. They recall it when **keep
+rack** is off. If you save over one with **keep rack** on, the new PSET does not
+contain the rack.
 
 ## Copies of an effect
 
-An effect can be loaded more than once, for example two delays with different
+You can load an effect more than once, for example two delays with different
 times. Open the effect on the rack page and set **copies** (up to four). The
-second copy shows up among the effects as `<effect> 2` and can be loaded at
-once; its params appear in the params menu from the next script start. Copies
+second copy appears among the effects as `<effect> 2`, and you can load it at
+once. Its params appear in the params menu from the next script start. Copies
 share the effect's presets. Older (v1) effects have one copy.
 
 ## What works with what
@@ -430,7 +460,7 @@ share the effect's presets. Older (v1) effects have one copy.
 | audio inputs                                                  | yes, with **input level**             | yes                      |
 | softcut (norns 3.x)                                           | yes, with **softcut: through rack**   | yes                      |
 | softcut (older norns)                                         | no                                    | no                       |
-| engines that add nodes at the end of the tree _while running_ | partly: what they add later is missed | partly                   |
+| engines that add nodes at the end of the tree _while running_ | partly: not what they add later       | partly                   |
 
 ## Known effect mods
 
@@ -439,9 +469,9 @@ turn it on in SYSTEM > MODS.
 
 | effect                            | what it is                                                   | url                                                     |
 | --------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------- |
-| fx_tanh                           | tanh saturator; also the simplest code example               | <https://github.com/sixolet/fx_tanh>                    |
+| fx_tanh                           | tanh saturator, also the simplest code example               | <https://github.com/sixolet/fx_tanh>                    |
 | fx_delay                          | simple delay with a gentle filter                            | <https://github.com/sixolet/fx_delay>                   |
-| fx_resonator                      | Mutable Rings; also an nb voice (needs mi-UGens)             | <https://github.com/sixolet/fx_resonator>               |
+| fx_resonator                      | Mutable Rings, also an nb voice (needs mi-UGens)             | <https://github.com/sixolet/fx_resonator>               |
 | fx_grains                         | Mutable Clouds + LFO/random modulation (needs mi-UGens)      | <https://github.com/sixolet/fx_grains>                  |
 | fx_filter                         | DFM1 filter                                                  | <https://github.com/xmacex/fx_filter>                   |
 | fx_comb                           | comb filter                                                  | <https://github.com/xmacex/fx_comb>                     |
@@ -466,54 +496,58 @@ Tips from the forum thread:
 
 - fx_grains **freeze** and **lofi** are continuous 0–1 params but act as on/off.
   Keep turning E3 until they switch.
-- fx_rele and fx_pete don't follow tempo changes by themselves. After changing
+- fx_rele and fx_pete do not follow tempo changes by themselves. After you change
   the tempo, set their rate again.
-- Effects using the Mutable Instruments UGens download them on first run, after
-  SuperCollider has already started, so they can take **2–3 restarts** to work.
+- Effects that use the Mutable Instruments UGens download them on first run,
+  after SuperCollider starts. They can take **2–3 restarts** to work.
 
 ## Troubleshooting
 
 ### SUPERCOLLIDER FAIL
 
-- Two copies of fx: search `dust/` for another folder containing `FxRack.sc`
-  or `FxBase` (an old backup, a second clone) and move it out of `dust/`.
-- Mutable effects (`Class 'MiRings' not found`, ...): restart 2–3 times. If
-  that doesn't help, install the UGens from the maiden REPL:
+- **There are two copies of fx.** Search `dust/` for another folder that contains
+  `FxRack.sc` or `FxBase`, such as an old backup or a second clone. Move it out
+  of `dust/`.
+- **A Mutable effect fails** (`Class 'MiRings' not found`, ...). Restart 2–3
+  times. If that does not help, install the UGens from the maiden REPL:
 
   ```lua
   os.execute("wget -T 180 -q -P /tmp/ https://github.com/okyeron/mi-UGens/raw/master/linux-norns-binaries/mi-UGens-linux-v.03.tar && tar -xvf /tmp/mi-UGens-linux-v.03.tar -C /tmp && mkdir -p /home/we/.local/share/SuperCollider/Extensions/ && cp -r /tmp/mi-UGens-linux-v.03/* /home/we/.local/share/SuperCollider/Extensions/ && rm -r /tmp/mi-UGens-linux-v.03 /tmp/mi-UGens-linux-v.03.tar")
   ```
 
-- "jack server is not running" in the SuperCollider log after a menu restart:
-  the audio server got stuck. Power the norns off and on.
+- **The SuperCollider log says "jack server is not running" after a menu
+  restart.** The audio server is stuck. Power the norns off and on.
 
 ### The rack page rows are dim / "needs a script"
 
-- Those rows are params, which exist while a script runs. Load any script, or
-  the fx script.
+- Those rows are params, which exist only while a script runs. Load any script,
+  or the fx script.
 
 ### An effect does nothing
 
-- Is it bypassed (`byp` on the rack page)? Is its dry/wet at `100/0`?
-- In a send: is the send level above 0, and the return level?
-- Softcut scripts on norns before 3.x: softcut can't reach the rack.
-- An engine that adds sound at the end of the node tree while it runs: see
+- Check that it is not bypassed (`byp` on the rack page), and that its dry/wet is
+  not at `100/0`.
+- For an effect in a send, check that the send level and the return level are
+  above 0.
+- For a softcut script on norns before 3.x, softcut cannot reach the rack.
+- For an engine that adds sound at the end of the node tree while it runs, see
   [What works with what](#what-works-with-what).
 
 ### I hear the input dry as well as processed
 
-- That is the norns monitor: turn LEVELS > monitor down, or use the fx script.
+- The dry sound is the norns monitor. Turn LEVELS > monitor down, or use the fx
+  script.
 
 ### A feedback patch howls
 
 - Turn down a send's level, its return level, or one of `a to send b` /
-  `b to send a`. The limiter keeps it below full scale but not quiet.
+  `b to send a`. The limiter keeps the loop below full scale but not quiet.
 
 ### Inspect the rack
 
 - In maiden's SuperCollider REPL, `Crone.server.queryAllNodes;` prints the node
-  tree; the fx group should be last. A bypassed v1 effect shows as an empty
-  group: its synths are paused, not gone.
+  tree. The fx group should be last. A bypassed v1 effect shows as an empty
+  group, because its synths are paused. They are still there.
 
 ## For script authors
 
@@ -530,20 +564,24 @@ if ok then
 end
 ```
 
-`insert`, `a` and `b` list effects in slot order: a name, or a table of the
-name with its dry/wet (`mix`), `bypass` and own params. `params` sets any fx
-param by id, and a string instead of the table names a scene. Effects that
-are not installed are skipped.
+`insert`, `a` and `b` list effects in slot order. Each entry is a name, or a
+table with the name, its dry/wet (`mix`), `bypass` and own params. `params` sets
+any fx param by id. To load a scene, pass its name as a string instead of the
+table. The rack skips effects that are not installed.
 
-It is a request. With **keep rack** on a rack that is already running comes
-first, and with it off the fx values in the PSET the script loads. Add
-`replace = true` to take the rack over anyway.
+The call is a request, and other settings can come first:
+
+- With **keep rack** on, a rack that is already running comes first.
+- With **keep rack** off, the fx values in the PSET that the script loads come
+  first.
+
+Add `replace = true` to take over a running rack anyway.
 
 ## For engine authors
 
-Nothing is needed for the inserts or for **send level**. For per-voice sends,
-write to `FxSetup.sendA` / `FxSetup.sendB` (also `~sendA` / `~sendB`), and fall
-back to the main output if the mod isn't there:
+An engine needs no changes for the inserts or for **send level**. For per-voice
+sends, write to `FxSetup.sendA` / `FxSetup.sendB` (also `~sendA` / `~sendB`). Use
+the main output instead if the mod is not there:
 
 ```supercollider
 SynthDef(\myVoice, { |out, sendABus, sendBBus, sendA = 0, sendB = 0, freq = 220|
@@ -560,17 +598,17 @@ Synth(\myVoice, [
 ], context.xg);
 ```
 
-Add your synths to `context.xg`. Synths added at the tail of the root group
-after the script has started land behind the rack and are not processed.
+Add your synths to `context.xg`. Synths that you add at the tail of the root group
+after the script starts land behind the rack. The rack does not process them.
 
-The rack raises SuperCollider's inputs and outputs to four each (for softcut),
-so hardware input buses start at 4. Engines that use `context.in_b` and
-`context.out_b` are not affected.
+The rack raises SuperCollider's inputs and outputs to four each, for softcut.
+Hardware input buses therefore start at 4. This does not affect engines that use
+`context.in_b` and `context.out_b`.
 
 ## For effect authors
 
-**The shortest effect is one SuperCollider file**, anywhere under `dust/code`
-(for example in `lib/` of your own mod):
+**The shortest effect is one SuperCollider file.** It can be anywhere under
+`dust/code`, for example in `lib/` of your own mod:
 
 ```supercollider
 FxMyDelay {
@@ -590,14 +628,14 @@ FxMyDelay {
 ```
 
 - The function gets the stereo input and returns the wet signal. Its other
-  arguments become params with the given specs. Dry/wet, bypass, fades and
-  tails are handled for you.
-- `tail` is how long the effect keeps ringing after it is removed or bypassed.
+  arguments become params with the given specs. The rack handles dry/wet, bypass,
+  fades and tails for you.
+- `tail` is how long the effect continues to ring after you remove or bypass it.
 - `instances: 2` offers two copies from the start.
-- A control without a spec gets SuperCollider's spec of that name if there is
-  one (`\freq`, `\rq`, ...), and no param otherwise.
+- A control without a spec gets SuperCollider's spec of that name if there is one
+  (`\freq`, `\rq`, ...). Otherwise it gets no param.
 
-Inside the function these read the shared signals:
+Inside the function, these read the shared signals:
 
 |                               |                                              |
 | ----------------------------- | -------------------------------------------- |
@@ -613,8 +651,8 @@ FxUnit.register(\duck, { |in, depth = 1| in * (1 - (FxRack.env * depth).clip(0, 
 FxUnit.register(\sync, { |in| DelayC.ar(in, 4, (FxRack.beat * 0.75).min(4)) }, (tail: 4));
 ```
 
-**For options, switches, formatters or factory presets**, describe the params
-in Lua, in your mod's `lib/mod.lua`:
+**For options, switches, formatters or factory presets**, describe the params in
+Lua, in your mod's `lib/mod.lua`:
 
 ```lua
 local fx = require 'fx/lib/fx'
@@ -633,9 +671,11 @@ fx.register{
 ```
 
 Param types: `control` (default), `taper`, `number`, `option`, `binary`. Param
-ids are `fx_<name>_<id>`. Factory presets go in `presets/<name>/<preset>.fxp`
-in your mod's folder: save them on the device from **fx presets** and copy them
-from `dust/data/fx/presets/<name>/`.
+ids are `fx_<name>_<id>`.
+
+Factory presets go in `presets/<name>/<preset>.fxp` in your mod's folder. Save
+them on the device from **fx scenes**, then copy them from
+`dust/data/fx/presets/<name>/`.
 
 **v1 effects** (`FxBase` subclass plus `fx:new{subpath=...}`, `add_slot`,
-`add_control` and so on) keep working unchanged, with one bypass and one copy.
+`add_control` and so on) continue to work unchanged, with one bypass and one copy.
