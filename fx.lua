@@ -45,7 +45,7 @@
 --
 -- needs the fx mod enabled
 --
--- https://github.com/vehka/fx
+-- https://github.com/glassgarden/fx
 
 engine.name = "FxPlayer"
 

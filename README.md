@@ -27,7 +27,7 @@ norns versions do not have this feature.
 Install the script from maiden:
 
 ```text
-;install https://github.com/carlosedp/fx
+;install https://github.com/glassgarden/fx
 ```
 
 ## Signal flow

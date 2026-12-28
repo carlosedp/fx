@@ -77,7 +77,7 @@ install v2. You can also back it up, but keep the backup outside `dust/`.
 Install fx from maiden:
 
 ```text
-;install https://github.com/vehka/fx
+;install https://github.com/glassgarden/fx
 ```
 
 Then install one or more effect mods. For example, in maiden:
